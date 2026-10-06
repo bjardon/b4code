@@ -4,10 +4,9 @@ import { T, useGT } from "gt-react";
 import { LayersIcon } from "lucide-react";
 
 import { Button } from "../ui/button";
-import { ProjectActionsSettings } from "./ProjectActionsSettings";
 import { ProjectSettingsPanel } from "./ProjectSettingsPanel";
 import { useSettingsScope } from "./SettingsScopeContext";
-import { SettingsScopeNotice } from "./SettingsScopeNotice";
+import { ProjectsList } from "./ProjectsList";
 import { SettingsPageContainer, SettingsRow } from "./settingsLayout";
 import { ALL_ENVIRONMENTS_VALUE, selectEnvironmentAxis } from "./settingsScopeAxis";
 
@@ -67,12 +66,7 @@ export function ProjectsSettings() {
       ) : unavailable ? (
         unavailable
       ) : (
-        <SettingsPageContainer className="gap-6">
-          <ProjectActionsSettings />
-          <SettingsScopeNotice inline target="project">
-            {gt`Choose a project to manage its name, icon, checkouts and actions.`}
-          </SettingsScopeNotice>
-        </SettingsPageContainer>
+        <ProjectsList />
       )}
     </div>
   );

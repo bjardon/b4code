@@ -58,6 +58,7 @@ import { ProjectActionsSettings } from "./ProjectActionsSettings";
 import { ProjectDefaultsSettings } from "./ProjectDefaultsSettings";
 import { ProjectRepositoriesSettings } from "./ProjectRepositoriesSettings";
 import { ProjectWorktreeLayoutSettings } from "./ProjectWorktreeLayoutSettings";
+import { ProjectPathRows } from "./ProjectPathRows";
 import {
   defaultProjectIcon,
   hasDefaultProjectIcon,
@@ -258,6 +259,7 @@ export function ProjectSettingsPanel({
       group={scopedGroup}
       allMembers={selected.memberProjects}
       hasOtherMembers={members.length < selected.memberProjects.length}
+      showPaths={environmentId !== null || checkoutKey !== null}
     />
   );
 }
@@ -266,11 +268,13 @@ function ProjectDetail({
   group,
   allMembers,
   hasOtherMembers,
+  showPaths,
 }: {
   group: SidebarProjectSnapshot;
   /** Pin and archive belong to the whole project, even when one machine is picked. */
   allMembers: ReadonlyArray<SidebarProjectGroupMember>;
   hasOtherMembers: boolean;
+  showPaths: boolean;
 }) {
   const gt = useGT();
   const navigate = useNavigate({ from: "/settings" });
@@ -561,6 +565,7 @@ function ProjectDetail({
                 : gt`This connection cannot change this project.`}
             </p>
           ) : null}
+          {showPaths ? <ProjectPathRows members={group.memberProjects} /> : null}
           <SettingsRow
             title={gt`Name`}
             description={gt`The shared name for this project group in the sidebar and thread lists.`}
