@@ -91,6 +91,7 @@ export function useEnvironmentLookups() {
                 ? gt`${{ label: source.label }} (Local)`
                 : source.label,
             machine: source.machine,
+            environmentId: source.environmentId,
           },
         ] as const,
     ),

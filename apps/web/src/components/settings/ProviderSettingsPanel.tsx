@@ -234,7 +234,10 @@ function EnvironmentUnavailablePlaceholder({
   return (
     <ProviderSettingsPlaceholder
       icon={
-        <EnvironmentMachineIcon kind={resolveEnvironmentMachineKind(environment.serverConfig)} />
+        <EnvironmentMachineIcon
+          environmentId={environment.environmentId}
+          kind={resolveEnvironmentMachineKind(environment.serverConfig)}
+        />
       }
       title={title}
       description={description}
