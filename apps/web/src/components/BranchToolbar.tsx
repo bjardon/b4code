@@ -283,6 +283,7 @@ const RunContextSelector = memo(function RunContextSelector({
         />
       ) : (
         <EnvironmentMachineIcon
+          environmentId={activeEnvironment?.environmentId}
           kind={activeEnvironment?.machine ?? "server"}
           // Wide machine glyphs need a little more box to match the square row icons.
           className={
@@ -431,7 +432,11 @@ const RunContextSelector = memo(function RunContextSelector({
                         closeOnClick
                       >
                         <span className="flex w-full min-w-0 items-center gap-1.5">
-                          <EnvironmentMachineIcon kind={env.machine} className="size-3 shrink-0" />
+                          <EnvironmentMachineIcon
+                            environmentId={env.environmentId}
+                            kind={env.machine}
+                            className="size-3 shrink-0"
+                          />
                           <span className="min-w-0 flex-1 truncate">{env.label}</span>
                           <ProjectPinButton
                             name={env.label}
@@ -462,7 +467,11 @@ const RunContextSelector = memo(function RunContextSelector({
                         onClick={() => onAddToMachine(target.environmentId)}
                       >
                         <span className="flex min-w-0 items-center gap-1.5">
-                          <EnvironmentMachineIcon kind={target.machine} className="size-3" />
+                          <EnvironmentMachineIcon
+                            environmentId={target.environmentId}
+                            kind={target.machine}
+                            className="size-3"
+                          />
                           <span className="min-w-0 truncate">{target.label}</span>
                         </span>
                       </MenuItem>

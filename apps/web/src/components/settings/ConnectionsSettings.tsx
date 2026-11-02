@@ -236,6 +236,7 @@ function AccessSettings() {
                 <span className="flex min-w-0 items-center gap-2">
                   <EnvironmentMachineIcon
                     aria-hidden
+                    environmentId={environment.environmentId}
                     kind={resolveEnvironmentMachineKind(environment.serverConfig)}
                     className="size-3.5 shrink-0"
                   />
@@ -1323,6 +1324,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
             icon={
               <EnvironmentMachineIcon
                 aria-hidden
+                environmentId={primaryEnvironmentId}
                 kind={
                   accessServerConfig ? resolveEnvironmentMachineKind(accessServerConfig) : "desktop"
                 }
