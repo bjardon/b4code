@@ -1,6 +1,7 @@
 import type { MarkedText } from "../errors/translatable.ts";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { EnvironmentMachineKind } from "@t3tools/contracts/environment";
+import type { ProjectIconColor } from "@t3tools/contracts/project";
 import {
   resolveEnvironmentMachineKind,
   type ServerConfig,
@@ -410,6 +411,17 @@ export function createEnvironmentSummaryAtoms(input: {
     );
     return previous !== null && mapsEqual(previous, next) ? previous : next;
   });
+  const iconColorByIdAtom = Atom.make((get) => {
+    const next = new Map(
+      get(environmentIdsAtom).flatMap((environmentId) => {
+        const color = get(input.presentationAtom(environmentId))?.serverConfig?.settings
+          .environmentIconColor;
+        return color ? [[environmentId, color] as const] : [];
+      }),
+    );
+    const previous = Option.getOrNull(get.self<ReadonlyMap<EnvironmentId, ProjectIconColor>>());
+    return previous !== null && mapsEqual(previous, next) ? previous : next;
+  });
   const pullRequestsSupportedAtom = Atom.make((get) =>
     get(environmentIdsAtom).some(
       (environmentId) =>
@@ -429,6 +441,7 @@ export function createEnvironmentSummaryAtoms(input: {
     identitiesAtom,
     environmentsAtom,
     machineByIdAtom,
+    iconColorByIdAtom,
     pullRequestsSupportedAtom,
     issuesSupportedAtom,
   };

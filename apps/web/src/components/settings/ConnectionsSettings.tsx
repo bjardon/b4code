@@ -1162,6 +1162,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
             icon={
               <EnvironmentMachineIcon
                 aria-hidden
+                environmentId={primaryEnvironmentId}
                 kind={
                   accessServerConfig ? resolveEnvironmentMachineKind(accessServerConfig) : "desktop"
                 }
