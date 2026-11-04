@@ -106,6 +106,7 @@ import {
   PullRequestProviderError,
 } from "@t3tools/source-control-core/server/PullRequestProvider";
 import * as PullRequestReadCache from "./PullRequestReadCache.ts";
+import { preferOriginRepository } from "./forkOriginRepository.ts";
 import * as PullRequestProviderRegistry from "./PullRequestProviderRegistry.ts";
 import * as ViewedFiles from "./pullRequestViewedFiles.ts";
 import { toChangeBreakdown } from "./pullRequestChangeBreakdown.ts";
@@ -1142,7 +1143,7 @@ export const make = Effect.gen(function* () {
           { concurrency: REPOSITORY_CONCURRENCY },
         ).pipe(Effect.map((folders) => [project, ...folders.flat()])),
       { concurrency: REPOSITORY_CONCURRENCY },
-    )).flat();
+    )).flat().map(preferOriginRepository);
     const remoteHosts = yield* resolveRemoteHosts(expanded, filter);
     const supported: SupportedProject[] = [];
     const unimplemented = new Map<
