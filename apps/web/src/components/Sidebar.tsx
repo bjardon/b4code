@@ -1,3 +1,4 @@
+import { boatMoveMenuItems, boatSetupMenu, runBoatMoveAction } from "../lib/boatSandboxActions";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { m } from "../i18n/messages";
@@ -1307,6 +1308,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     ) => {
       const api = readLocalApi();
       if (!api) return;
+      const boatSetup = boatSetupMenu(group.memberProjectRefs);
       void (async () => {
         const clicked = await settlePromise(() =>
           api.contextMenu.show(
@@ -1321,12 +1323,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   ]
                 : []),
               { id: "project-settings", label: gt`Project settings`, icon: "settings" },
+              ...boatSetup.items,
             ],
             position,
             source,
           ),
         );
         if (clicked._tag === "Failure") return;
+        if (clicked.value !== null && boatSetup.run(clicked.value)) return;
         switch (clicked.value) {
           case "new-thread":
             startThreadInProjectFolder(group);
@@ -3074,7 +3078,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         const wasPoppedOut = isThreadPoppedOut(threadRef);
         const clicked = await settlePromise(() =>
           api.contextMenu.show(
-            buildThreadActionMenuItems({
+            [
+...buildThreadActionMenuItems({
               canOperate: readEnvironmentScope(
                 threadRef.environmentId,
                 AuthOrchestrationOperateScope,
@@ -3121,6 +3126,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               },
               snoozePresets,
             }),
+...boatMoveMenuItems(threadRef.environmentId),
+],
             position,
             source,
           ),
@@ -3131,6 +3138,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           !checkThreadOperations([thread], isThreadTriageAction(clicked.value))
         )
           return;
+        if (runBoatMoveAction(clicked.value, threadRef, navigateToThread)) return;
         if (clicked.value?.startsWith("snooze:")) {
           const preset =
             clicked.value === "snooze:custom"
