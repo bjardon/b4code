@@ -1,5 +1,6 @@
 import * as Equal from "effect/Equal";
 import { type M, useMessages, msg } from "gt-react";
+import { wakeSandboxThenSend } from "./boatSandboxComposer";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import {
@@ -2097,6 +2098,15 @@ export function useComposerSend(input: ComposerSendInput) {
   const onSendWithRouting = async (...args: Parameters<typeof onSend>) => {
     args[0]?.preventDefault();
     toastManager.close(notSentToastId);
+    // b4-code: a switched-off sandbox wakes, then this send runs again once it reconnects.
+    if (
+      activeEnvironmentUnavailable &&
+      wakeSandboxThenSend(
+        environmentId,
+        () => void onSendLatest(undefined, args[1], args[2], args[3]),
+      )
+    )
+      return;
     const workspaceDefault =
       draftId && !sendInFlightRef.current ? readPendingWorkspaceDefault(draftId) : null;
     if (workspaceDefault === null) return sendWithEnvironmentRefresh(...args);

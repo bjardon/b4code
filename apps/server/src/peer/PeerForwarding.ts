@@ -33,6 +33,7 @@ import {
   validateThreadWaitTimeoutMs,
 } from "../mcp/threadAccess.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import * as BoatSandboxes from "../boat/BoatSandboxes.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 import * as PeerMcpClient from "./PeerMcpClient.ts";
 
@@ -127,6 +128,8 @@ const readNewestOrRetry = Effect.fn("PeerForwarding.readNewestOrRetry")(function
 const make = Effect.gen(function* () {
   const peers = yield* PeerMcpClient.PeerMcpClient;
   const links = yield* PeerLinks.PeerLinks;
+  // b4-code: an agent's call to a stopped boat sandbox wakes it. Follow-ups below never do.
+  const boat = yield* Effect.serviceOption(BoatSandboxes.BoatSandboxes);
   const crypto = yield* Digest.Digest;
   const threads = yield* ThreadManagement.ThreadManagementService;
   const environment = yield* ServerEnvironment.ServerEnvironment;
@@ -304,7 +307,19 @@ const make = Effect.gen(function* () {
       : newest === undefined
         ? forwardTool(params)
         : readNewestOrRetry(forwardTool, newest, params);
-    return Effect.andThen(requireEnabled, forwarded);
+    const awake = Option.match(boat, {
+      onNone: () => Effect.void,
+      onSome: (sandboxes) =>
+        sandboxes
+          .ensureAwake(environmentId)
+          .pipe(
+            Effect.mapError(
+              (error) =>
+                new OrchestratorMcpFailure({ code: "orchestration_error", message: error.message }),
+            ),
+          ),
+    });
+    return requireEnabled.pipe(Effect.andThen(awake), Effect.andThen(forwarded));
   };
 
   const listLinks: PeerForwarding["Service"]["links"] = Effect.fn("PeerForwarding.listLinks")(
