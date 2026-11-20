@@ -1,3 +1,4 @@
+import { BOAT_SANDBOX_WS_METHODS } from "@t3tools/contracts/boatSandbox";
 import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts/orchestrationV2";
 import { WS_METHODS, WsRpcGroup } from "@t3tools/contracts/rpc";
 import * as Effect from "effect/Effect";
@@ -86,6 +87,11 @@ const RPC_AGGREGATES = {
   [WS_METHODS.peerLinksThreadItem]: "peerLinks",
   [WS_METHODS.peerLinksPairClient]: "peerLinks",
   [WS_METHODS.peerLinksPairLink]: "peerLinks",
+  [BOAT_SANDBOX_WS_METHODS.list]: "boatSandboxes",
+  [BOAT_SANDBOX_WS_METHODS.wake]: "boatSandboxes",
+  [BOAT_SANDBOX_WS_METHODS.stop]: "boatSandboxes",
+  [BOAT_SANDBOX_WS_METHODS.moveThread]: "boatSandboxes",
+  [BOAT_SANDBOX_WS_METHODS.setupProject]: "boatSandboxes",
   [WS_METHODS.serverGetSettings]: "server",
   [WS_METHODS.threadHandoffOptions]: "threadHandoff",
   [WS_METHODS.threadHandoffStart]: "threadHandoff",
