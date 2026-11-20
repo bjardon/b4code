@@ -33,6 +33,7 @@ import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { cn } from "../../lib/utils";
 import { SettingsRow } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
+import { BoatSandboxPowerControl } from "./BoatSandboxPower";
 import { EnvironmentIconMenu } from "./EnvironmentIconPicker";
 import { EnvironmentRoutesList } from "./EnvironmentRoutesList";
 import { RenameEnvironmentDialog } from "./RenameEnvironmentDialog";
@@ -430,6 +431,7 @@ export function SavedBackendListRow({
           appearance="icon"
         />
       ) : null}
+      <BoatSandboxPowerControl environmentId={environmentId} />
       <SharedTooltipTrigger
         render={
           <Switch
