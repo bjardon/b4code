@@ -22,6 +22,7 @@ import { Button } from "../ui/button";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
+import { ProjectActionsSettings } from "./ProjectActionsSettings";
 import { ProjectEnvironmentsPopover } from "./ProjectEnvironmentsPopover";
 import { useSettingsScope } from "./SettingsScopeContext";
 
@@ -161,7 +162,7 @@ export function ProjectsList() {
   };
 
   return (
-    <SettingsPageContainer>
+    <SettingsPageContainer className="gap-6">
       <SettingsSection
         title={gt("Projects")}
         headerAction={
@@ -250,6 +251,7 @@ export function ProjectsList() {
           ))
         )}
       </SettingsSection>
+      <ProjectActionsSettings />
     </SettingsPageContainer>
   );
 }
