@@ -53,7 +53,7 @@ On macOS, `deploy` also builds the B4 Code desktop app and installs it to `/Appl
 
 `service` writes a launchd agent on macOS or a systemd user unit on Linux. The service runs its own Node from `~/.b4-code/node`, which `deploy` downloads from nodejs.org at the exact version in `package.json`'s `engines.node`, so upstream syncs set the version and Homebrew upgrades can't delete it. The saved `PATH` doesn't change, so agents in threads get the same `node` as your terminal. `service` saves the port, host, and its shell's `PATH` in `~/.b4-code/service.json`, and `deploy` rewrites the service from that file, so changes to the service definition reach every machine. Later `service` runs keep the saved port and host unless `B4_PORT` or `B4_HOST` is set. Rerun `service` after changing `B4_PORT`, `B4_HOST`, or `B4_HOME`, or when the service needs a new `PATH`. The launchd agent raises the open-file limit from launchd's 256, which the server's file watchers exhaust. On Linux, the unit only survives logout with lingering enabled (`loginctl enable-linger`).
 
-`doctor` checks a machine when a client says its server didn't answer: the saved settings, whether the installed service matches them, the pinned Node against the one the last deploy built with, the provider CLIs on its `PATH`, the launchd job or systemd unit, whether the running server is on the pinned Node, the server's answer, and the last errors in its log. It only reads, runs from the deploy clone, and exits non-zero on a failure. On the Mac, `doctor --all` also checks `devbox`, `synora@devbox`, and `synora@boatbox` over SSH, ends each with a line naming it, and fails if any fails. It asks `boat list` for boatbox's state first and only warns when the sandbox is stopped, since SSH can't reach it then.
+`doctor` checks a machine when a client says its server didn't answer: the saved settings, whether the installed service matches them, the pinned Node against the one the last deploy built with, the provider CLIs on its `PATH`, the launchd job or systemd unit, whether the running server is on the pinned Node, the server's answer, and the last errors in its log. It only reads, runs from the deploy clone, and exits non-zero on a failure. On the Mac, `doctor --all` also checks `bjardon@playbox` and `synora@boatbox` over SSH, ends each with a line naming it, and fails if any fails. It asks `boat list` for each sandbox's state first and only warns when one is stopped, since SSH can't reach it then.
 
 `pair` prints a one-time link. Paste it into **Settings → Connections → Add environment** in the desktop app, or open it in a browser to use the fork's own web UI.
 
@@ -63,18 +63,21 @@ On macOS, `deploy` also builds the B4 Code desktop app and installs it to `/Appl
 | `B4_PORT` | `3780`       | HTTP and WebSocket port              |
 | `B4_HOST` | `127.0.0.1`  | Bind address, such as a tailnet IP   |
 
-## boatbox: a sandbox that sleeps
+## boatbox and playbox: sandboxes that sleep
 
-boatbox costs money only while it runs, so b4-code powers it from the Mac and stops it when it idles. The Mac server holds a boat API key scoped to the sandbox and wakes it for whoever needs it. boatbox's own server holds a second key and stops itself after 20 minutes with no running turn, so it still stops when the Mac sleeps. While a turn runs, it keeps boat's deadline two hours ahead.
+boatbox and playbox cost money only while they run, so b4-code powers them from the Mac and stops each one when it idles. Everything below uses boatbox as the example and works the same for playbox. The Mac server holds one boat API key scoped to its sandboxes and wakes them for whoever needs it. boatbox's own server holds a second key and stops itself after 20 minutes with no running turn, so it still stops when the Mac sleeps. While a turn runs, it keeps boat's deadline two hours ahead.
 
 Set both ends up from the Mac, with the boat CLI signed in and boatbox running (`boat resume <id>`):
 
 ```sh
 cd ~/.b4-code/src
 node fork/b4.ts boat configure boatbox --url https://boatbox.<tailnet>.ts.net:8443 --ssh synora@boatbox
+node fork/b4.ts boat configure playbox --url https://playbox.<tailnet>.ts.net --ssh bjardon@playbox
 ```
 
-It creates the two keys, writes `~/.b4-code/boat.json` on each machine (mode 600), and takes `--idle-minutes` to change the window. It also installs `b4-linger-synora.service` on boatbox. boat resumes onto a machine that booted before the disk arrived, so logind never sees synora's linger flag, and without the unit b4-code waits for the first SSH login to start. Deploy the Mac afterwards so its agents list the sandbox tools. Turn on **Settings → Labs → Linked environments** on both servers and link the Mac to boatbox: agents and the move below go through that link.
+Each run adds one sandbox. The Mac's key has to cover all of them, so each run replaces it with a new key for every configured sandbox and revokes the old one.
+
+It creates the two keys, writes `~/.b4-code/boat.json` on each machine (mode 600), and takes `--idle-minutes` to change the window. It also installs `b4-linger-<user>.service` on the sandbox. boat resumes onto a machine that booted before the disk arrived, so logind never sees the account's linger flag, and without the unit b4-code waits for the first SSH login to start. Deploy the Mac afterwards so its agents list the sandbox tools. Turn on **Settings → Labs → Linked environments** on both servers and link the Mac to boatbox: agents and the move below go through that link.
 
 What it gives you:
 

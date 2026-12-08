@@ -17,4 +17,5 @@
 - [x] Wrap-up deploys cover playbox's `bjardon` server (tailnet) while it's running and name it as skipped while it's stopped. The devbox units for `bjardon` and `synora` are disabled and get no deploys.
 - [x] Deploys and `doctor --all` cover boatbox's `synora` server (port 3775, tailnet), resuming the sandbox for a deploy when it's stopped
 - [x] boatbox sleeps unless used: B4 Code shows it on or off with Wake and Stop, a send to it wakes it, Mac agents wake it through linked-environment tools, and it stops itself after 20 idle minutes
+- [~] playbox gets boatbox's power controls: `boat configure` gives the Mac one key for every sandbox, and `doctor --all` checks playbox. Not configured on playbox yet.
 - [x] Work moves from the Mac to boatbox: a thread with its branch and uncommitted changes, or a whole project with its env files and install

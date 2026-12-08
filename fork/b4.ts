@@ -57,10 +57,9 @@ const APP_ICON_TARGETS = {
 const LAUNCHD_LABEL = "dev.b4code.server";
 const DEPLOY_JOB_LAUNCHD = "dev.b4code.deploy";
 const DEPLOY_JOB_SYSTEMD = "b4-code-deploy";
-// boatbox is a boat.dev sandbox that runs only while Bruno works, and SSH fails while it's stopped.
+// playbox and boatbox are boat.dev sandboxes that run only while Bruno works, and SSH fails while they're stopped.
 const LINUX_SSH_TARGETS: ReadonlyArray<{ target: string; boatSandbox?: string }> = [
-  { target: "devbox" },
-  { target: "synora@devbox" },
+  { target: "bjardon@playbox", boatSandbox: "playbox" },
   { target: "synora@boatbox", boatSandbox: "boatbox" },
 ];
 const BOAT_UP_STATES = new Set(["ready", "idle", "running"]);
@@ -1211,14 +1210,17 @@ function boatSandboxId(name: string): string {
   fail(`boat has no sandbox named ${name}.`);
 }
 
-/** A boat API key limited to one sandbox and `actions`; boat shows the secret only here. */
-function createBoatKey(label: string, sandboxId: string, actions: ReadonlyArray<string>): string {
+/** A boat API key limited to `sandboxIds` and `actions`; boat shows the secret only here. */
+function createBoatKey(
+  label: string,
+  sandboxIds: ReadonlyArray<string>,
+  actions: ReadonlyArray<string>,
+): string {
   const created = read("boat", [
     "api-key",
     "create",
     label,
-    "--sandbox",
-    sandboxId,
+    ...sandboxIds.flatMap((id) => ["--sandbox", id]),
     "--actions",
     actions.join(","),
     "--ttl",
@@ -1231,6 +1233,26 @@ function createBoatKey(label: string, sandboxId: string, actions: ReadonlyArray<
     typeof parsed === "object" && parsed !== null && "secret" in parsed ? parsed.secret : undefined;
   if (typeof secret !== "string") fail("boat api-key create printed no key.");
   return secret;
+}
+
+/** Revokes the key whose secret this is. boat lists keys by prefix and last four only. */
+function revokeBoatKey(secret: string): void {
+  const parsed: unknown = JSON.parse(read("boat", ["api-key", "list", "--json", "--no-update"]));
+  const keys: ReadonlyArray<unknown> =
+    typeof parsed === "object" &&
+    parsed !== null &&
+    "apiKeys" in parsed &&
+    Array.isArray(parsed.apiKeys)
+      ? parsed.apiKeys
+      : [];
+  for (const key of keys) {
+    if (typeof key !== "object" || key === null) continue;
+    if (!("id" in key) || typeof key.id !== "string") continue;
+    if (!("keyPrefix" in key) || typeof key.keyPrefix !== "string") continue;
+    if (!("keyLastFour" in key) || typeof key.keyLastFour !== "string") continue;
+    if (!secret.startsWith(key.keyPrefix) || !secret.endsWith(key.keyLastFour)) continue;
+    read("boat", ["api-key", "revoke", key.id, "--no-update"]);
+  }
 }
 
 /**
@@ -1275,11 +1297,11 @@ async function boat() {
     {
       input: `${JSON.stringify(
         {
-          apiKey: createBoatKey(`b4-${name}-self`, sandboxId, [
-            "sandbox.read",
-            "sandbox.update",
-            "sandbox.stop",
-          ]),
+          apiKey: createBoatKey(
+            `b4-${name}-self`,
+            [sandboxId],
+            ["sandbox.read", "sandbox.update", "sandbox.stop"],
+          ),
           self: { id: sandboxId, idleStopMinutes },
         },
         null,
@@ -1330,20 +1352,27 @@ async function boat() {
           typeof entry !== "object" || entry === null || !("id" in entry) || entry.id !== sandboxId,
       )
     : [];
+  const sandboxIds = [
+    ...others.flatMap((entry: unknown) =>
+      typeof entry === "object" && entry !== null && "id" in entry && typeof entry.id === "string"
+        ? [entry.id]
+        : [],
+    ),
+    sandboxId,
+  ];
+  // One key powers every sandbox here, so each configure replaces it with one that covers them all.
   const config = {
     ...existing,
-    apiKey:
-      typeof existing.apiKey === "string"
-        ? existing.apiKey
-        : createBoatKey(`b4-${NodeOS.hostname()}`, sandboxId, [
-            "sandbox.read",
-            "sandbox.update",
-            "sandbox.stop",
-            "sandbox.resume",
-          ]),
+    apiKey: createBoatKey(`b4-${NodeOS.hostname()}`, sandboxIds, [
+      "sandbox.read",
+      "sandbox.update",
+      "sandbox.stop",
+      "sandbox.resume",
+    ]),
     sandboxes: [...others, { id: sandboxId, environmentId, label: name, url, ssh }],
   };
   NodeFS.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
+  if (typeof existing.apiKey === "string") revokeBoatKey(existing.apiKey);
   console.log(
     `b4: ${configPath} powers ${name} (${environmentId}); ${ssh} stops it after ${idleStopMinutes} idle minutes.`,
   );
