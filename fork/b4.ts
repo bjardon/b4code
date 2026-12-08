@@ -284,6 +284,8 @@ function startDeployJob(id: string): true | string {
         // Type=exec reports a missing executable here, not later; the property predates --service-type.
         "--property=Type=exec",
         "--property=LimitNOFILE=10240",
+        // systemd's default stops the whole job on an OOM kill, before the build can retry.
+        "--property=OOMPolicy=continue",
         `--property=WorkingDirectory=${repoRoot}`,
         `--property=StandardOutput=append:${log}`,
         `--property=StandardError=append:${log}`,
@@ -668,7 +670,7 @@ async function build() {
   } else {
     if (isMac)
       console.log(`b4: no client changes since ${desktopCommit?.slice(0, 10)}; keeping B4 Code.`);
-    run("vp", ["run", "--filter", "t3", "build"]);
+    buildServerRetryingOom();
   }
   // doctor compares this with the pinned Node, since native modules only work on
   // the Node they were installed under.
@@ -718,6 +720,39 @@ function raiseBuildHeap() {
   const nodeOptions = process.env.NODE_OPTIONS ?? "";
   if (isMac || /--max[-_]old[-_]space[-_]size/.test(nodeOptions)) return;
   process.env.NODE_OPTIONS = `${nodeOptions} --max-old-space-size=4096`.trim();
+}
+
+// The web build peaks near 5 GB of native memory. On an 8 GB boat sandbox that
+// fits once its lazily attached disk settles, but in the minutes after a resume
+// the kernel can't reclaim fast enough and OOM-kills it. Those kills pass, so retry.
+function buildServerRetryingOom() {
+  const attempts = 3;
+  for (let attempt = 1; ; attempt++) {
+    const killsBefore = cgroupOomKills();
+    if (run("vp", ["run", "--filter", "t3", "build"], { allowFailure: true })) return;
+    const killsAfter = cgroupOomKills();
+    const oomKilled =
+      killsBefore !== undefined && killsAfter !== undefined && killsAfter > killsBefore;
+    if (!oomKilled || attempt === attempts) fail("vp run --filter t3 build failed.");
+    console.log(
+      `b4: the kernel killed the build for memory; retrying in a minute (${attempt + 1} of ${attempts}).`,
+    );
+    sleep(60_000);
+  }
+}
+
+/** OOM kills so far in this process's cgroup, which is the deploy job's unit. None off Linux. */
+function cgroupOomKills(): number | undefined {
+  if (isMac) return undefined;
+  try {
+    const cgroup = /^0::(.+)$/m.exec(NodeFS.readFileSync("/proc/self/cgroup", "utf8"))?.[1];
+    if (cgroup === undefined) return undefined;
+    const events = NodeFS.readFileSync(`/sys/fs/cgroup${cgroup}/memory.events`, "utf8");
+    const kills = /^oom_kill (\d+)$/m.exec(events)?.[1];
+    return kills === undefined ? undefined : Number(kills);
+  } catch {
+    return undefined;
+  }
 }
 
 function applyAppIcon() {
