@@ -45,16 +45,18 @@ This file wins where the two conflict:
 
 ## Machines
 
-b4-code runs on three machines, in two accounts on the devbox. Treat all four servers as production.
+b4-code runs on three machines: playbox, boatbox, and the Mac. Treat every server as production. Fleet installs b4-code on a machine the first time; after that, updates come only from these deploys.
 
-- **devbox**: Linux. Each account has its own `~/.b4-code`, its own `service.json`, and its own systemd user unit `b4-code.service`, and both bind the same tailnet address. Never act as the `oxperience` user, which is a separate profile on official T3 Code. Fleet installs b4-code in an account the first time; after that, updates come only from these deploys.
-  - `bjardon`, port 3773: `ssh devbox 'cd ~/.b4-code/src && node fork/b4.ts deploy'`
-  - `synora`, port 3775: `ssh synora@devbox 'cd ~/.b4-code/src && node fork/b4.ts deploy'`
+- **playbox**: Linux, a boat.dev sandbox (Fleet's `machines/playbox.md`) reached with `ssh bjardon@playbox` over Tailscale SSH. Its `bjardon` account runs the systemd user unit `b4-code.service`, served at https://playbox.tail550a87.ts.net. It runs only while Bruno has it started and stops at a deadline. Check it with `ssh -o ConnectTimeout=5 bjardon@playbox true`.
+  - It answers: deploy with `ssh bjardon@playbox 'cd ~/.b4-code/src && node fork/b4.ts deploy'`.
+  - It doesn't: skip it and report that playbox wasn't deployed. Never resume it. Bruno deploys there by hand after his next `boat resume`.
 - **boatbox**: Linux, a boat.dev sandbox (Fleet's `machines/boatbox.md`). Its `synora` account runs the server on port 3775, deployed with `ssh synora@boatbox 'cd ~/.b4-code/src && node fork/b4.ts deploy'`. It runs only while Bruno works and stops itself at a deadline, and SSH fails while it's stopped. Read its state with `boat list --all --json | jq -r '.sandboxes[] | select(.name == "boatbox") | "\(.id) \(.state)"'`.
   - `ready`, `idle`, or `running`: it's up. Deploy and leave it running.
   - `stopped`: run `boat resume <id>`, retry SSH until it answers (a few seconds after the resume returns), deploy, then `boat stop <id>`. Don't pass `--ttl`, which replaces the lifetime it keeps for later resumes.
   - If it stops during a deploy, resume it and deploy again.
 - **Mac**: the server at `http://127.0.0.1:3780` (launchd agent `dev.b4code.server`, logs in `~/.b4-code/logs/service.log`) and the B4 Code client at `/Applications/B4 Code.app`. Deploy with `cd ~/.b4-code/src && node fork/b4.ts deploy`, which also rebuilds B4 Code, quitting and reopening it, unless only server source or fork notes changed.
+
+Never deploy to the devbox. `b4-code.service` is disabled there for `bjardon` and `synora`, and `deploy` runs `systemctl --user restart`, which would start the disabled unit again. The devbox now serves only `oxperience`, the work profile on official T3 Code. Never act as that user.
 
 ## Wrap-up
 
@@ -63,8 +65,8 @@ Implement and verify freely, but ship only after Bruno accepts the work. "Ship i
 1. Verify the accepted user-visible behavior in proportion to the change.
 2. Refresh `fork/TODO.md` so completed, partial, and unfinished outcomes stay accurate.
 3. Commit with a `Co-Authored-By` trailer and land it on `main`. From a worktree, rebase onto `origin/main`, run `git push origin HEAD:main`, then fast-forward the main checkout if it is clean. Opening a pull request is not a completed wrap-up.
-4. Deploy to every machine and devbox account in [Machines](#machines), one at a time, and confirm each run ends with `b4: deploy <id> shipped <commit>` naming the commit you pushed. Never run the two devbox deploys together, because each build gets a 4096 MB heap on a 7 GiB machine. Deploy the machine hosting this session last, usually the Mac. Every `deploy` runs as a launchd or systemd job, logs to `~/.b4-code/logs/deploys/`, and waits for it. From a session on that server, stay in your turn while it waits: run it with your longest command timeout, or in the background and wait on it. The restart kills the command, and once the server is back it resumes your turn, as long as **Continue threads after restarts** is on (the default) and the thread isn't archived, snoozed, or waiting on you. If the wait ends first, run `cd ~/.b4-code/src && node fork/b4.ts deploy-result`, which waits on a running deploy or reports the last one. Each restart also interrupts the other agent turns on that server, which resume the same way.
-5. When the server resumes your turn, run `cd ~/.b4-code/src && node fork/b4.ts deploy-result` instead of deploying again. It exits non-zero if the deploy failed, or if `origin/main` has moved past the commit it built, which happens when your deploy waited on one that was already running. Then deploy again. Shipped means the server in every machine and devbox account runs the change.
+4. Deploy to every machine in [Machines](#machines), one at a time, and confirm each run ends with `b4: deploy <id> shipped <commit>` naming the commit you pushed. Deploy the machine hosting this session last, usually the Mac. Every `deploy` runs as a launchd or systemd job, logs to `~/.b4-code/logs/deploys/`, and waits for it. From a session on that server, stay in your turn while it waits: run it with your longest command timeout, or in the background and wait on it. The restart kills the command, and once the server is back it resumes your turn, as long as **Continue threads after restarts** is on (the default) and the thread isn't archived, snoozed, or waiting on you. If the wait ends first, run `cd ~/.b4-code/src && node fork/b4.ts deploy-result`, which waits on a running deploy or reports the last one. Each restart also interrupts the other agent turns on that server, which resume the same way.
+5. When the server resumes your turn, run `cd ~/.b4-code/src && node fork/b4.ts deploy-result` instead of deploying again. It exits non-zero if the deploy failed, or if `origin/main` has moved past the commit it built, which happens when your deploy waited on one that was already running. Then deploy again. Shipped means the server on every running machine runs the change, and the report names any machine skipped because it was stopped.
 6. Consider the devlog. Append only durable decisions, learnings, or dead ends, under `### YYYY-MM-DD — Title`, with a `<Agent Name> posting on behalf of Bruno` line. Don't repeat what Git history or `TODO.md` already record.
 
 If any step is blocked, report the wrap-up as incomplete and name the blocker. Don't record the work as shipped. Don't add required review, branch protection, or other quality gates unless Bruno asks for them.
