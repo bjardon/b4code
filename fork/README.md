@@ -43,7 +43,7 @@ node fork/b4.ts pair
 
 The repo is public and the deploy clone only fetches, so HTTPS needs no credentials or github.com SSH host key. An SSH clone works too.
 
-On Linux, `deploy` gives Node a 4096 MB heap for the install and build, because `vp i` runs out of memory under the default heap on a 7 GiB machine. A `--max-old-space-size` already in `NODE_OPTIONS` wins.
+On Linux, `deploy` gives Node a 4096 MB heap for the install and build, because `vp i` runs out of memory under the default heap on a 7 GiB machine. A `--max-old-space-size` already in `NODE_OPTIONS` wins. The web build's peak is near 5 GB of native memory, which no heap flag caps. On an 8 GB boat sandbox that fits, except in the minutes after a resume, when the kernel can't reclaim memory fast enough and kills the build. When the deploy job's cgroup records an OOM kill, `deploy` waits a minute and builds again, up to three tries.
 
 Several accounts can share a Linux machine. Each one has its own `~/.b4-code`, systemd user unit, and `service.json`, so give each its own `B4_PORT` the first time it runs `service`. Two boat.dev sandboxes run b4-code: playbox runs `bjardon`, and boatbox runs `synora` on 3775. The devbox units for `bjardon` and `synora` are disabled. Don't deploy there, because `deploy` restarts the unit and would start it again.
 
