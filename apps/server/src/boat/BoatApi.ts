@@ -115,8 +115,15 @@ export const makeBoatApi = Effect.fn("BoatApi.make")(function* (config: BoatConf
       send("GET", `/sandboxes/${encodeURIComponent(id)}`).pipe(Effect.flatMap(sandboxFrom)),
     resume: (id: string) =>
       send("POST", `/sandboxes/${encodeURIComponent(id)}/resume`, {}).pipe(Effect.asVoid),
+    /**
+     * A plain stop saves only files whose size or mtime changed, which restores
+     * SQLite malformed. `exact` freezes processes and saves every file; boat keeps
+     * it for the sandbox's later stops, including its deadline.
+     */
     stop: (id: string) =>
-      send("POST", `/sandboxes/${encodeURIComponent(id)}/stop`, {}).pipe(Effect.asVoid),
+      send("POST", `/sandboxes/${encodeURIComponent(id)}/stop`, { exact: true }).pipe(
+        Effect.asVoid,
+      ),
     /** Moves the auto-stop deadline to `ttlSeconds` from now. */
     extend: (id: string, ttlSeconds: number) =>
       send("PATCH", `/sandboxes/${encodeURIComponent(id)}`, { ttlSeconds }).pipe(Effect.asVoid),
