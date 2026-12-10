@@ -52,7 +52,7 @@ b4-code runs on three machines: playbox, boatbox, and the Mac. Treat every serve
   - It doesn't: skip it and report that playbox wasn't deployed. Never resume it. Bruno deploys there by hand after his next `boat resume`.
 - **boatbox**: Linux, a boat.dev sandbox (Fleet's `machines/boatbox.md`). Its `synora` account runs the server on port 3775, deployed with `ssh synora@boatbox 'cd ~/.b4-code/src && node fork/b4.ts deploy'`. It runs only while Bruno works and stops itself at a deadline, and SSH fails while it's stopped. Read its state with `boat list --all --json | jq -r '.sandboxes[] | select(.name == "boatbox") | "\(.id) \(.state)"'`.
   - `ready`, `idle`, or `running`: it's up. Deploy and leave it running.
-  - `stopped`: run `boat resume <id>`, retry SSH until it answers (a few seconds after the resume returns), deploy, then `boat stop <id>`. Don't pass `--ttl`, which replaces the lifetime it keeps for later resumes.
+  - `stopped`: run `boat resume <id>`, retry SSH until it answers (a few seconds after the resume returns), deploy, then `boat stop --exact <id>`. Don't pass `--ttl`, which replaces the lifetime it keeps for later resumes. A plain stop saves only files whose size or mtime changed and has twice restored `statev2.sqlite` malformed; `--exact` sticks for later stops and the deadline.
   - If it stops during a deploy, resume it and deploy again.
 - **Mac**: the server at `http://127.0.0.1:3780` (launchd agent `dev.b4code.server`, logs in `~/.b4-code/logs/service.log`) and the B4 Code client at `/Applications/B4 Code.app`. Deploy with `cd ~/.b4-code/src && node fork/b4.ts deploy`, which also rebuilds B4 Code, quitting and reopening it, unless only server source or fork notes changed.
 
