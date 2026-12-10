@@ -1217,13 +1217,6 @@ export const make = Effect.gen(function* () {
     if (environment.platform === "darwin") {
       // scheduleBoundsPersist has just read the display for the same maximize event.
       fitUnmaximizedWindowAfterDisplayRemoval(window, () => lastDisplayId);
-      // Mouse drivers can deliver Back/Forward as macOS swipe gestures instead of buttons.
-      window.on("swipe", (_event, direction) => {
-        // The page moves itself: webContents history also counts pages visited inside HTML files.
-        if (direction === "left") window.webContents.send(MENU_ACTION_CHANNEL, "navigation.back");
-        else if (direction === "right")
-          window.webContents.send(MENU_ACTION_CHANNEL, "navigation.forward");
-      });
     }
     window.on("enter-full-screen", () => {
       window.webContents.send(WINDOW_FULLSCREEN_STATE_CHANNEL, true);

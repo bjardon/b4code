@@ -16,11 +16,8 @@ import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 
-/**
- * Power for an environment that runs in a boat.dev sandbox, shown on its row
- * when a connected server powers it. Renders nothing for any other environment.
- */
-export function BoatSandboxPowerControl({ environmentId }: { environmentId: EnvironmentId }) {
+/** Power state, label, and actions for a powered sandbox, or null for any other environment. */
+export function useSandboxPower(environmentId: EnvironmentId) {
   const gt = useGT();
   const sandbox = usePoweredSandbox(environmentId);
   const waking = useSandboxWakes((state) => state.waking.has(environmentId));
@@ -63,8 +60,27 @@ export function BoatSandboxPowerControl({ environmentId }: { environmentId: Envi
           : power === "failed"
             ? gt("Sandbox failed")
             : gt("Sandbox off");
-  const canWake = power === "stopped" || power === "failed";
-  const canStop = power === "running";
+  return {
+    sandbox,
+    power,
+    label,
+    text,
+    canWake: power === "stopped" || power === "failed",
+    canStop: power === "running",
+    wake,
+    stop,
+  };
+}
+
+/**
+ * Power for an environment that runs in a boat.dev sandbox, shown on its row
+ * when a connected server powers it. Renders nothing for any other environment.
+ */
+export function BoatSandboxPowerControl({ environmentId }: { environmentId: EnvironmentId }) {
+  const gt = useGT();
+  const power = useSandboxPower(environmentId);
+  if (power === null) return null;
+  const { label, text, canWake, canStop, wake, stop } = power;
 
   return (
     <span className="flex shrink-0 items-center gap-1">
