@@ -4,7 +4,7 @@ import { type EnvironmentId, resolveEnvironmentMachineKind } from "@t3tools/cont
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigate } from "@tanstack/react-router";
 import * as DateTime from "effect/DateTime";
-import { useGT, useMessages } from "gt-react";
+import { part, plural, useGT, useMessages } from "gt-react";
 import { PowerIcon, PowerOffIcon, Settings2Icon } from "lucide-react";
 import { useState } from "react";
 
@@ -54,10 +54,10 @@ export function EnvironmentsSidebar() {
       (left, right) => Number(isPrimary(right)) - Number(isPrimary(left)) || byLabel(left, right),
     );
   const groups = [
-    { key: "sandboxes", label: gt("Sandboxes"), rows: sandboxRows },
+    { key: "sandboxes", label: gt`Sandboxes`, rows: sandboxRows },
     {
       key: "other",
-      label: gt("Other", { $context: "environments that are not sandboxes" }),
+      label: gt({ context: "environments that are not sandboxes" })`Other`,
       rows: otherRows,
     },
   ].filter((group) => group.rows.length > 0);
@@ -76,18 +76,18 @@ export function EnvironmentsSidebar() {
           <SidebarGroup className="z-[1]">
             <div className="flex h-8 items-center gap-1 pl-2">
               <span className="min-w-0 flex-1 truncate font-medium text-sm">
-                {gt("Environments")}
+                {gt`Environments`}
               </span>
               <SharedTooltipTrigger
                 render={
                   <Button
-                    aria-label={gt("Manage environments")}
+                    aria-label={gt`Manage environments`}
                     onClick={manage}
                     size="icon-xs"
                     variant="ghost-muted"
                   />
                 }
-                label={gt("Manage environments")}
+                label={gt`Manage environments`}
               >
                 <Settings2Icon />
               </SharedTooltipTrigger>
@@ -98,7 +98,7 @@ export function EnvironmentsSidebar() {
         <SidebarGroup className="flex-1">
           {groups.length === 0 ? (
             <p className="px-2 py-1.5 text-muted-foreground text-xs">
-              {gt("No saved environments.")}
+              {gt`No saved environments.`}
             </p>
           ) : null}
           {groups.map((group) => (
@@ -157,7 +157,7 @@ function EnvironmentSidebarRow({
     setStopPending(false);
   };
 
-  const workingText = working > 0 ? gt("{count} working", { count: working }) : null;
+  const workingText = working > 0 ? gt`${{ count: working }} working` : null;
   let dotClassName: string;
   let statusParts: Array<string | null>;
   if (sandbox !== null) {
@@ -172,20 +172,20 @@ function EnvironmentSidebarRow({
             ? "bg-muted-foreground/40"
             : "bg-warning";
     statusParts = [
-      stopPending ? gt("Stopping…") : sandbox.text,
+      stopPending ? gt`Stopping…` : sandbox.text,
       sandbox.canStop && status.stopsAt !== null
-        ? gt("stops at {time}", { time: formatClockTime(status.stopsAt) })
+        ? gt`stops at ${{ time: formatClockTime(status.stopsAt) }}`
         : null,
       workingText,
     ];
   } else if (!enabled) {
     dotClassName = "bg-muted-foreground/40";
-    statusParts = [gt("Switched off")];
+    statusParts = [gt`Switched off`];
   } else {
     dotClassName = connectionPhaseDotClassName(phase);
     statusParts = [
       isPrimary(environment) && phase === "connected"
-        ? gt("This machine")
+        ? gt`This machine`
         : connectionStatusText(environment.connection, messages),
       workingText,
     ];
@@ -223,7 +223,7 @@ function EnvironmentSidebarRow({
         {sandbox?.canWake ? (
           <Button size="xs" variant="outline" onClick={sandbox.wake}>
             <PowerIcon />
-            {gt("Wake")}
+            {gt`Wake`}
           </Button>
         ) : null}
         {sandbox?.canStop && !stopPending ? (
@@ -234,7 +234,7 @@ function EnvironmentSidebarRow({
             onClick={() => (working > 0 ? setConfirmingStop((open) => !open) : void stop())}
           >
             <PowerOffIcon />
-            {gt("Stop")}
+            {gt`Stop`}
           </Button>
         ) : null}
         {canReconnect ? (
@@ -243,24 +243,21 @@ function EnvironmentSidebarRow({
             variant="outline"
             onClick={() => void retryNow(environment.environmentId)}
           >
-            {gt("Reconnect")}
+            {gt`Reconnect`}
           </Button>
         ) : null}
       </div>
       {confirmingStop && sandbox !== null ? (
         <div className="mx-2 mb-1.5 rounded-lg border border-sidebar-border bg-background p-2.5 text-xs">
           <p>
-            {gt(
-              "{count, plural, one {{count} thread is working on {label}. Stopping ends it.} other {{count} threads are working on {label}. Stopping ends them.}}",
-              { count: working, label: environment.label },
-            )}
+            {gt`${plural({ count: working }, { one: part`${{ count: working }} thread is working on ${{ label: environment.label }}. Stopping ends it.`, other: part`${{ count: working }} threads are working on ${{ label: environment.label }}. Stopping ends them.` })}`}
           </p>
           <div className="mt-2 flex gap-1.5">
             <Button size="xs" variant="destructive" onClick={() => void stop()}>
-              {gt("Stop anyway")}
+              {gt`Stop anyway`}
             </Button>
             <Button size="xs" variant="ghost" onClick={() => setConfirmingStop(false)}>
-              {gt("Cancel")}
+              {gt`Cancel`}
             </Button>
           </div>
         </div>

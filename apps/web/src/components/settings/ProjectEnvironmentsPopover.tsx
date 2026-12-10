@@ -1,5 +1,5 @@
 import { resolveEnvironmentMachineKind } from "@t3tools/contracts";
-import { useGT } from "gt-react";
+import { part, plural, useGT } from "gt-react";
 
 import type { SidebarProjectGroupMember } from "../../sidebarProjectGrouping";
 import { useEnvironments } from "../../state/environments";
@@ -30,7 +30,7 @@ export function ProjectEnvironmentsPopover({
       );
       return {
         environmentId,
-        label: environment?.label ?? gt("Unavailable environment"),
+        label: environment?.label ?? gt`Unavailable environment`,
         machine: resolveEnvironmentMachineKind(environment?.serverConfig ?? null),
         // Worktrees stay in the project's own settings; an environment with only
         // worktrees still lists them so it never shows up empty.
@@ -38,9 +38,7 @@ export function ProjectEnvironmentsPopover({
       };
     },
   );
-  const caption = gt("{count, plural, one {{count} environment} other {{count} environments}}", {
-    count: sections.length,
-  });
+  const caption = gt`${plural({ count: sections.length }, { one: part`${{ count: sections.length }} environment`, other: part`${{ count: sections.length }} environments` })}`;
 
   return (
     <Popover>
@@ -51,7 +49,7 @@ export function ProjectEnvironmentsPopover({
         render={
           <button
             type="button"
-            aria-label={gt("Show where this project is set up: {caption}", { caption })}
+            aria-label={gt`Show where this project is set up: ${{ caption }}`}
             className="cursor-help underline decoration-border underline-offset-2 outline-hidden hover:text-foreground focus-visible:text-foreground"
           />
         }

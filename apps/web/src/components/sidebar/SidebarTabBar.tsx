@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigate } from "@tanstack/react-router";
-import { useGT } from "gt-react";
+import { part, plural, useGT } from "gt-react";
 import { MessagesSquareIcon, ServerIcon, SettingsIcon } from "lucide-react";
 import { memo, type ReactNode } from "react";
 
@@ -83,7 +83,7 @@ export const SidebarTabBar = memo(function SidebarTabBar() {
     <SidebarMenu className="flex-row items-center">
       <SidebarTabItem
         icon={<MessagesSquareIcon />}
-        label={gt("Threads")}
+        label={gt`Threads`}
         active={tab === "threads"}
         onClick={() => setTab("threads")}
       />
@@ -91,11 +91,8 @@ export const SidebarTabBar = memo(function SidebarTabBar() {
         icon={<ServerIcon />}
         label={
           runningSandboxes > 0
-            ? gt(
-                "{count, plural, one {Environments, {count} sandbox running} other {Environments, {count} sandboxes running}}",
-                { count: runningSandboxes },
-              )
-            : gt("Environments")
+            ? gt`${plural({ count: runningSandboxes }, { one: part`Environments, ${{ count: runningSandboxes }} sandbox running`, other: part`Environments, ${{ count: runningSandboxes }} sandboxes running` })}`
+            : gt`Environments`
         }
         active={tab === "environments"}
         badge={runningSandboxes}
@@ -105,7 +102,7 @@ export const SidebarTabBar = memo(function SidebarTabBar() {
       {pullRequestsSupported && !hiddenEntries.includes("pullRequests") ? (
         <SidebarTabItem
           icon={<PullRequestGlyph.pullRequest />}
-          label={gt("Pull requests")}
+          label={gt`Pull requests`}
           onClick={() =>
             openPage(() =>
               navigate({ to: "/pull-requests", search: readPullRequestListPreferences() }),
@@ -116,7 +113,7 @@ export const SidebarTabBar = memo(function SidebarTabBar() {
       {issuesSupported && !hiddenEntries.includes("issues") ? (
         <SidebarTabItem
           icon={<IssueGlyph.issue />}
-          label={gt("Issues", { $context: "sidebar link to the list of issues" })}
+          label={gt({ context: "sidebar link to the list of issues" })`Issues`}
           onClick={() =>
             openPage(() => navigate({ to: "/issues", search: readIssueListPreferences() }))
           }
@@ -124,7 +121,7 @@ export const SidebarTabBar = memo(function SidebarTabBar() {
       ) : null}
       <SidebarTabItem
         icon={<SettingsIcon />}
-        label={gt("Settings")}
+        label={gt`Settings`}
         onClick={() => openPage(() => navigate({ to: "/settings" }))}
       />
       <SidebarThreadUndoNotice />

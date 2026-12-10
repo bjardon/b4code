@@ -31,14 +31,14 @@ export function useBoatSandboxComposerBanner(
     group: "environment",
     icon: <PowerIcon />,
     title: starting
-      ? gt("Waking {environment}…", { environment: label })
-      : gt("{environment} is switched off", { environment: label }),
+      ? gt`Waking ${{ environment: label }}…`
+      : gt`${{ environment: label }} is switched off`,
     description: starting
-      ? gt("Messages you send now go out once it's up, in about a minute.")
-      : gt("Send a message to wake it, or wake it now."),
+      ? gt`Messages you send now go out once it's up, in about a minute.`
+      : gt`Send a message to wake it, or wake it now.`,
     actions: starting ? undefined : (
       <Button size="xs" variant="ghost" onClick={() => void wakeAndReport(environmentId)}>
-        {gt("Wake")}
+        {gt`Wake`}
       </Button>
     ),
   };
@@ -71,7 +71,7 @@ export function wakeSandboxThenSend(environmentId: EnvironmentId, send: () => vo
     toastManager.add(
       stackedThreadToast({
         type: "info",
-        title: m(msg("Still waking {environment}", { environment: sandbox.status.label })),
+        title: m(msg`Still waking ${{ environment: sandbox.status.label }}`),
         description: m(msg("Your first message sends once it's up.")),
       }),
     );

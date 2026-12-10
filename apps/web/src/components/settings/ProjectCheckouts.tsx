@@ -40,7 +40,7 @@ export function ProjectCheckouts({
   );
 
   return (
-    <SettingsSection title={gt("Checkouts")}>
+    <SettingsSection title={gt`Checkouts`}>
       <p className="px-3 pt-2.5 text-xs text-muted-foreground sm:px-4">
         <T>
           Grouping rule decides how each checkout joins project groups in the sidebar. Changing it
@@ -54,7 +54,7 @@ export function ProjectCheckouts({
         return (
           <div key={checkouts[0]!.environmentId} className="px-3 py-3 sm:px-4">
             <h3 className="text-sm font-medium text-foreground">
-              {checkouts[0]!.environmentLabel ?? gt("Environment")}
+              {checkouts[0]!.environmentLabel ?? gt`Environment`}
             </h3>
             <ul className="mt-1.5 space-y-1">
               {ordered.map((member) => (
@@ -82,9 +82,9 @@ export function ProjectCheckouts({
                       variant="outline"
                       disabled={!canRemove(member)}
                       onClick={() => onRemove(member)}
-                      aria-label={gt("Remove checkout {path}", { path: member.workspaceRoot })}
+                      aria-label={gt`Remove checkout ${{ path: member.workspaceRoot }}`}
                     >
-                      {gt("Remove", { $context: "verb, removes a checkout" })}
+                      {gt({ context: "verb, removes a checkout" })`Remove`}
                     </Button>
                   )}
                 </li>
