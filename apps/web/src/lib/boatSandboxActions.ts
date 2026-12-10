@@ -32,7 +32,7 @@ export function boatMoveMenuItems(
 ): ReadonlyArray<ContextMenuItem<BoatMoveMenuId>> {
   return sandboxesPoweredBy(environmentId).map((sandbox, index) => ({
     id: `${MOVE_PREFIX}${sandbox.status.environmentId}`,
-    label: m(msg("Move to {sandbox}", { sandbox: sandbox.status.label })),
+    label: m(msg`Move to ${{ sandbox: sandbox.status.label }}`),
     icon: "git-branch",
     ...(index === 0 ? { separatorBefore: true } : {}),
   }));
@@ -54,7 +54,7 @@ export function boatSetupMenu(
       sources.set(target, member);
       items.push({
         id: `${SETUP_PREFIX}${target}`,
-        label: m(msg("Set up on {sandbox}", { sandbox: sandbox.status.label })),
+        label: m(msg`Set up on ${{ sandbox: sandbox.status.label }}`),
         icon: "folder-plus",
       });
     }
@@ -96,7 +96,7 @@ export function runBoatMoveAction(
   const label = labelOf(target);
   const progress = toastManager.add({
     type: "loading",
-    title: m(msg("Moving to {sandbox}…", { sandbox: label })),
+    title: m(msg`Moving to ${{ sandbox: label }}…`),
     description: m(
       msg("Copying the branch and changes, then setting up. This can take a few minutes."),
     ),
@@ -108,12 +108,12 @@ export function runBoatMoveAction(
   }).then((result) => {
     toastManager.close(progress);
     if (result._tag === "Failure") {
-      failed(m(msg("Could not move to {sandbox}", { sandbox: label })), result);
+      failed(m(msg`Could not move to ${{ sandbox: label }}`), result);
       return;
     }
     toastManager.add({
       type: "success",
-      title: m(msg("Moved to {sandbox}", { sandbox: label })),
+      title: m(msg`Moved to ${{ sandbox: label }}`),
       description: m(msg("This thread's checkout is unchanged.")),
     });
     open({ environmentId: result.value.environmentId, threadId: result.value.threadId });
@@ -130,7 +130,7 @@ function runBoatSetupAction(
   const label = labelOf(target);
   const progress = toastManager.add({
     type: "loading",
-    title: m(msg("Setting up on {sandbox}…", { sandbox: label })),
+    title: m(msg`Setting up on ${{ sandbox: label }}…`),
     timeout: 0,
   });
   void runAtomCommand(appAtomRegistry, boatSandboxEnvironment.setupProject, {
@@ -139,20 +139,18 @@ function runBoatSetupAction(
   }).then((result) => {
     toastManager.close(progress);
     if (result._tag === "Failure") {
-      failed(m(msg("Could not set up on {sandbox}", { sandbox: label })), result);
+      failed(m(msg`Could not set up on ${{ sandbox: label }}`), result);
       return;
     }
     const { cloned, copiedFiles, setupCommand } = result.value;
     toastManager.add({
       type: "success",
       title: cloned
-        ? m(msg("Set up on {sandbox}", { sandbox: label }))
-        : m(msg("Already on {sandbox}", { sandbox: label })),
+        ? m(msg`Set up on ${{ sandbox: label }}`)
+        : m(msg`Already on ${{ sandbox: label }}`),
       description: [
-        copiedFiles.length > 0
-          ? m(msg("Copied {files}.", { files: copiedFiles.join(", ") }))
-          : null,
-        setupCommand ? m(msg("Ran {command}.", { command: setupCommand })) : null,
+        copiedFiles.length > 0 ? m(msg`Copied ${{ files: copiedFiles.join(", ") }}.`) : null,
+        setupCommand ? m(msg`Ran ${{ command: setupCommand }}.`) : null,
       ]
         .filter((line): line is string => line !== null)
         .join(" "),

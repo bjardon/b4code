@@ -138,8 +138,8 @@ export function ProjectsList() {
           toastManager.add(
             stackedThreadToast({
               type: "error",
-              title: gt('Failed to remove "{title}"', { title: member.title }),
-              description: error instanceof Error ? error.message : gt("An error occurred."),
+              title: gt`Failed to remove "${{ title: member.title }}"`,
+              description: error instanceof Error ? error.message : gt`An error occurred.`,
             }),
           );
         }
@@ -164,7 +164,7 @@ export function ProjectsList() {
   return (
     <SettingsPageContainer className="gap-6">
       <SettingsSection
-        title={gt("Projects")}
+        title={gt`Projects`}
         headerAction={
           <Button
             size="xs"
@@ -212,7 +212,7 @@ export function ProjectsList() {
                         <Button
                           size="icon-xs"
                           variant="ghost-muted"
-                          aria-label={gt("Configure {name}", { name: entry.group.displayName })}
+                          aria-label={gt`Configure ${{ name: entry.group.displayName }}`}
                           onClick={() =>
                             selectScope({
                               project: entry.group.projectKey,
@@ -234,7 +234,7 @@ export function ProjectsList() {
                         <Button
                           size="icon-xs"
                           variant="ghost-destructive"
-                          aria-label={gt("Remove {name}", { name: entry.group.displayName })}
+                          aria-label={gt`Remove ${{ name: entry.group.displayName }}`}
                           onClick={() => void removeProject(entry)}
                         />
                       }
@@ -242,7 +242,7 @@ export function ProjectsList() {
                       <Trash2Icon />
                     </TooltipTrigger>
                     <TooltipPopup>
-                      {gt("Remove", { $context: "verb, removes a project" })}
+                      {gt({ context: "verb, removes a project" })`Remove`}
                     </TooltipPopup>
                   </Tooltip>
                 </div>

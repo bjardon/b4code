@@ -26,13 +26,13 @@ vi.mock(import("~/state/server"), async () => {
   } as never;
 });
 
-vi.mock(
-  import("~/connection/catalog"),
-  () =>
-    ({
-      environmentCatalog: { setPinned: {} },
-    }) as never,
-);
+vi.mock(import("~/connection/catalog"), async () => {
+  const { Atom } = await import("effect/reactivity");
+  return {
+    // b4-code: machine icons read environment colors from the catalog.
+    environmentCatalog: { setPinned: {}, catalogValueAtom: Atom.make({ entries: new Map() }) },
+  } as never;
+});
 
 vi.mock(import("~/state/use-atom-command"), () => ({
   useAtomCommand: (() => async (input: { environmentId: EnvironmentId; pinned: boolean }) => {

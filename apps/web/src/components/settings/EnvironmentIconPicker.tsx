@@ -61,7 +61,7 @@ export function EnvironmentIconMenu({
 
   const colorLock =
     lock === null && serverConfig?.environment.capabilities.environmentIconColor !== true
-      ? gt("This environment's server is too old to keep an icon color. Update it to choose one.")
+      ? gt`This environment's server is too old to keep an icon color. Update it to choose one.`
       : lock;
   const selectedColor = PROJECT_ICON_COLORS.find(
     (option) => option.value === serverConfig?.settings?.environmentIconColor,
@@ -100,8 +100,8 @@ export function EnvironmentIconMenu({
                   {kind === detected ? (
                     <span className="shrink-0 text-xs text-muted-foreground">
                       {serverConfig?.environment.platform.machine
-                        ? gt("detected", { $context: "machine kind detected automatically" })
-                        : gt("default", { $context: "machine kind used when none is detected" })}
+                        ? gt({ context: "machine kind detected automatically" })`detected`
+                        : gt({ context: "machine kind used when none is detected" })`default`}
                     </span>
                   ) : null}
                 </span>
@@ -135,7 +135,7 @@ export function EnvironmentIconMenu({
             <MenuRadioItem value={DEFAULT_ICON_COLOR} disabled={colorLock !== null}>
               <span className="flex min-w-0 items-center gap-2">
                 <ColorSwatch />
-                {gt("Default", { $context: "icon color used when none is chosen" })}
+                {gt({ context: "icon color used when none is chosen" })`Default`}
               </span>
             </MenuRadioItem>
             {PROJECT_ICON_COLORS.map((option) => (

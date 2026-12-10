@@ -2305,8 +2305,8 @@ function OpenCommandPaletteDialog(props: {
             type: "info",
             title:
               existing.archivedAt != null
-                ? gt("Restored {title}", { title: existing.title })
-                : gt("{title} is already a project", { title: existing.title }),
+                ? gt`Restored ${{ title: existing.title }}`
+                : gt`${{ title: existing.title }} is already a project`,
           }),
         );
         closeProjectView();
