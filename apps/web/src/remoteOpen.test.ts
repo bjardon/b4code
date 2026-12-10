@@ -1,4 +1,6 @@
 import {
+  BearerConnectionProfile,
+  BearerConnectionTarget,
   PrimaryConnectionTarget,
   RelayConnectionTarget,
   SshConnectionProfile,

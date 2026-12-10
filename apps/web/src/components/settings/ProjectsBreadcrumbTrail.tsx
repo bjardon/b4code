@@ -22,7 +22,7 @@ export function ProjectsBreadcrumbTrail() {
     ? scope.groups.find((group) => group.projectKey === projectKey)
     : undefined;
   return (
-    <WorkspaceBreadcrumb ariaLabel={gt("Settings breadcrumb")}>
+    <WorkspaceBreadcrumb ariaLabel={gt`Settings breadcrumb`}>
       <WorkspaceBreadcrumbItem>
         <T>Settings</T>
       </WorkspaceBreadcrumbItem>
@@ -43,7 +43,7 @@ export function ProjectsBreadcrumbTrail() {
           <WorkspaceBreadcrumbItem current className="gap-1.5">
             {project ? <ProjectFavicon project={project} className="size-3.5 shrink-0" /> : null}
             <WorkspaceBreadcrumbText>
-              {project?.displayName ?? gt("Unavailable project")}
+              {project?.displayName ?? gt`Unavailable project`}
             </WorkspaceBreadcrumbText>
           </WorkspaceBreadcrumbItem>
         </>

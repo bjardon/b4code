@@ -29,7 +29,7 @@ export function useSandboxPower(environmentId: EnvironmentId) {
     void wakeSandbox(environmentId).catch((error: unknown) => {
       toastManager.add({
         type: "error",
-        title: gt("{label} did not wake", { label }),
+        title: gt`${{ label }} did not wake`,
         description: error instanceof Error ? error.message : String(error),
       });
     });
@@ -42,7 +42,7 @@ export function useSandboxPower(environmentId: EnvironmentId) {
     if (result._tag === "Failure") {
       toastManager.add({
         type: "error",
-        title: gt("{label} did not stop", { label }),
+        title: gt`${{ label }} did not stop`,
         description: thrownErrorMessage(squashAtomCommandFailure(result), m) ?? undefined,
       });
     }
@@ -50,16 +50,16 @@ export function useSandboxPower(environmentId: EnvironmentId) {
 
   const text =
     power === "waking" || power === "starting"
-      ? gt("Waking…")
+      ? gt`Waking…`
       : power === "running"
         ? sandbox.status.serverAnswering
-          ? gt("Sandbox on")
-          : gt("Sandbox starting…")
+          ? gt`Sandbox on`
+          : gt`Sandbox starting…`
         : power === "stopping"
-          ? gt("Stopping…")
+          ? gt`Stopping…`
           : power === "failed"
-            ? gt("Sandbox failed")
-            : gt("Sandbox off");
+            ? gt`Sandbox failed`
+            : gt`Sandbox off`;
   return {
     sandbox,
     power,
@@ -93,14 +93,14 @@ export function BoatSandboxPowerControl({ environmentId }: { environmentId: Envi
                 type="button"
                 variant="ghost-muted"
                 size="icon-xs"
-                aria-label={gt("Wake {label}", { label })}
+                aria-label={gt`Wake ${{ label }}`}
                 onClick={wake}
               />
             }
           >
             <PowerIcon />
           </TooltipTrigger>
-          <TooltipPopup side="top">{gt("Wake {label}", { label })}</TooltipPopup>
+          <TooltipPopup side="top">{gt`Wake ${{ label }}`}</TooltipPopup>
         </Tooltip>
       ) : null}
       {canStop ? (
@@ -111,16 +111,14 @@ export function BoatSandboxPowerControl({ environmentId }: { environmentId: Envi
                 type="button"
                 variant="ghost-destructive"
                 size="icon-xs"
-                aria-label={gt("Stop {label}", { label })}
+                aria-label={gt`Stop ${{ label }}`}
                 onClick={() => void stop()}
               />
             }
           >
             <PowerOffIcon />
           </TooltipTrigger>
-          <TooltipPopup side="top">
-            {gt("Stop {label}. Work running there ends.", { label })}
-          </TooltipPopup>
+          <TooltipPopup side="top">{gt`Stop ${{ label }}. Work running there ends.`}</TooltipPopup>
         </Tooltip>
       ) : null}
     </span>
