@@ -118,6 +118,7 @@ import * as TerminalManager from "./terminal/Manager.ts";
 import * as LaunchNotices from "./mcp/LaunchNotices.ts";
 import * as McpHttpServer from "./mcp/McpHttpServer.ts";
 import * as PeerForwarding from "./peer/PeerForwarding.ts";
+import * as BoatDatabaseGuard from "./boat/BoatDatabaseGuard.ts";
 import * as BoatIdleKeeper from "./boat/BoatIdleKeeper.ts";
 import * as BoatSandboxes from "./boat/BoatSandboxes.ts";
 import * as BoatWork from "./boat/BoatWork.ts";
@@ -1091,6 +1092,7 @@ const layerMakeRoutes = Layer.mergeAll(
   ),
   // b4-code: stops this boat sandbox once it idles (only where boat.json names `self`).
   BoatIdleKeeper.layer,
+  BoatDatabaseGuard.layer,
   // Follows delegated tasks running in linked environments, including after a restart.
   Layer.effectDiscard(
     RemoteDelegation.RemoteDelegation.pipe(Effect.flatMap((remote) => remote.start())),
@@ -1184,6 +1186,8 @@ export const layerApplication = Layer.unwrap(
   Effect.gen(function* () {
     const config = yield* ServerConfig.ServerConfig;
     const ownership = yield* ServerOwnership.ServerOwnership;
+    // b4-code: swaps a damaged database for its backup on a boat sandbox.
+    yield* BoatDatabaseGuard.restoreDamagedDatabaseOnSandbox;
     const activation = yield* Deferred.make<void>();
     const awaitActivation = Deferred.await(activation);
     const layerActivation = Layer.succeed(ServerActivation.ServerActivation, awaitActivation);

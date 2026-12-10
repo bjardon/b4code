@@ -18,6 +18,7 @@
 - [x] Deploys and `doctor --all` cover boatbox's `synora` server (port 3775, tailnet), resuming the sandbox for a deploy when it's stopped
 - [x] boatbox sleeps unless used: B4 Code shows it on or off with Wake and Stop, a send to it wakes it, Mac agents wake it through linked-environment tools, and it stops itself after 20 idle minutes
 - [x] playbox gets boatbox's power controls (Wake and Stop, wake on send, agent wakes, stop after 20 idle minutes), with one Mac boat key for every sandbox and `doctor --all` checking playbox
+- [x] Sandbox databases survive stops: every stop is exact (`/etc/boat-exact-stop` on playbox and boatbox), and a sandbox server backs its database up every half hour and restores the backup at boot if the database is damaged
 - [x] Work moves from the Mac to boatbox: a thread with its branch and uncommitted changes, or a whole project with its env files and install
 - [~] The sidebar has tabs: Threads (the v2 inbox) and Environments, where every saved environment shows its status and sandboxes wake and stop from their row. Switching tabs leaves the open page alone. Projects and environment detail pages are still to come, and Projects and Connections still live in Settings.
 - [x] B4 Code has no back and forward: no arrows, swipes, or ⌘[ / ⌘] (the browser keeps its own)
