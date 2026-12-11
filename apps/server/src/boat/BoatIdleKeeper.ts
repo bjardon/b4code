@@ -10,12 +10,12 @@ import * as Schedule from "effect/Schedule";
 import * as ServerConfig from "../config.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import { makeBoatApi } from "./BoatApi.ts";
-import { readBoatConfig } from "./BoatConfig.ts";
+import { idleStopMinutes, readBoatConfig } from "./BoatConfig.ts";
 
-const DEFAULT_IDLE_STOP_MINUTES = 20;
-/** The deadline kept ahead of a busy sandbox; boat's trial allows at most 2 hours. */
-const BUSY_DEADLINE_SECONDS = 2 * 60 * 60;
-const EXTEND_EVERY_MS = 10 * 60_000;
+/** Boat's deadline trails the idle stop, so this server's exact stop comes first. */
+const DEADLINE_MARGIN_MS = 2 * 60_000;
+/** boat's trial allows at most 2 hours. */
+const MAX_DEADLINE_SECONDS = 2 * 60 * 60;
 
 /**
  * Work that should keep the sandbox up. A run waiting on the user does not:
@@ -43,8 +43,9 @@ export function shellKeepsSandboxBusy(
 
 /**
  * On the sandbox's own server (`self` in `boat.json`), so it still stops when the
- * machine that woke it sleeps: extends boat's deadline while agents work, stops
- * the sandbox after the idle window. A recent `<home>/boat-hold` counts as work.
+ * machine that woke it sleeps: stops the sandbox after the idle window, and keeps
+ * boat's deadline just past it so clients show when that will be. A recent
+ * `<home>/boat-hold` counts as work.
  */
 export const layer = Layer.effectDiscard(
   Effect.gen(function* () {
@@ -54,7 +55,7 @@ export const layer = Layer.effectDiscard(
     const { baseDir } = yield* ServerConfig.ServerConfig;
     const holdPath = path.join(baseDir, "boat-hold");
     let lastActiveAt = yield* Clock.currentTimeMillis;
-    let lastExtendedAt = 0;
+    let deadlineSetFor = 0;
 
     const busy = Effect.gen(function* () {
       const index = yield* threads.listActiveShellIndex();
@@ -82,17 +83,17 @@ export const layer = Layer.effectDiscard(
       const self = config.value.self;
       const api = yield* makeBoatApi(config.value);
       const now = yield* Clock.currentTimeMillis;
-      if (yield* busy) {
-        lastActiveAt = now;
-        if (now - lastExtendedAt >= EXTEND_EVERY_MS) {
-          yield* api.extend(self.id, BUSY_DEADLINE_SECONDS);
-          lastExtendedAt = now;
+      lastActiveAt = (yield* busy) ? now : Math.max(lastActiveAt, yield* heldSince);
+      const idleMs = idleStopMinutes(self) * 60_000;
+      if (now - lastActiveAt < idleMs) {
+        const deadline = lastActiveAt + idleMs + DEADLINE_MARGIN_MS;
+        if (deadline !== deadlineSetFor) {
+          const seconds = Math.ceil((deadline - now) / 1000);
+          yield* api.extend(self.id, Math.min(seconds, MAX_DEADLINE_SECONDS));
+          deadlineSetFor = deadline;
         }
         return;
       }
-      lastActiveAt = Math.max(lastActiveAt, yield* heldSince);
-      const idleMs = (self.idleStopMinutes ?? DEFAULT_IDLE_STOP_MINUTES) * 60_000;
-      if (now - lastActiveAt < idleMs) return;
       yield* Effect.logInfo("boat sandbox idle, stopping it", { sandboxId: self.id });
       yield* api.stop(self.id);
       // The stop ends this process; if it does not, wait out another window first.

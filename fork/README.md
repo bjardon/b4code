@@ -65,7 +65,7 @@ On macOS, `deploy` also builds the B4 Code desktop app and installs it to `/Appl
 
 ## boatbox and playbox: sandboxes that sleep
 
-boatbox and playbox cost money only while they run, so b4-code powers them from the Mac and stops each one when it idles. Everything below uses boatbox as the example and works the same for playbox. The Mac server holds one boat API key scoped to its sandboxes and wakes them for whoever needs it. boatbox's own server holds a second key and stops itself after 20 minutes with no running turn, so it still stops when the Mac sleeps. While a turn runs, it keeps boat's deadline two hours ahead.
+boatbox and playbox cost money only while they run, so b4-code powers them from the Mac and stops each one when it idles. Everything below uses boatbox as the example and works the same for playbox. The Mac server holds one boat API key scoped to its sandboxes and wakes them for whoever needs it. boatbox's own server holds a second key and stops itself after 20 minutes with no running turn, so it still stops when the Mac sleeps. It keeps boat's own deadline two minutes past that idle stop, so the "stops at" time B4 Code shows is when it will stop. Change the window on the sandbox's environment page (**Stop after idle**) while it runs.
 
 Set both ends up from the Mac, with the boat CLI signed in and boatbox running (`boat resume <id>`):
 

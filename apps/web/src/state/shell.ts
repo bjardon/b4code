@@ -19,7 +19,7 @@ import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 
-import { environmentCatalog } from "../connection/catalog";
+import { environmentCatalog, heldConnectionEnvironmentIdsAtom } from "../connection/catalog";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { isHostedStaticApp } from "../hostedPairing";
 import { isLocalEnvironmentDisabled } from "../localEnvironment";
@@ -73,7 +73,9 @@ export const allEnvironmentShellsBootstrappedAtom = Atom.make((get) => {
   if (!catalog.isReady || !catalogHasExpectedPrimary(catalog, expectsPrimaryEnvironment())) {
     return false;
   }
+  const held = get(heldConnectionEnvironmentIdsAtom);
   for (const environmentId of enabledEnvironmentIds(catalog)) {
+    if (held.has(environmentId)) continue;
     if (Option.isSome(get(environmentShell.stateValueAtom(environmentId)).snapshot)) {
       continue;
     }
@@ -147,7 +149,9 @@ export function expectsPrimaryEnvironment(): boolean {
 export const allReachableShellsLiveAtom = Atom.make((get) => {
   const catalog = get(environmentCatalog.catalogValueAtom);
   if (!catalogIsComplete(catalog, expectsPrimaryEnvironment())) return false;
+  const held = get(heldConnectionEnvironmentIdsAtom);
   for (const environmentId of enabledEnvironmentIds(catalog)) {
+    if (held.has(environmentId)) continue;
     const shell = get(environmentShell.stateValueAtom(environmentId));
     if (shell.status === "live" && Option.isSome(shell.snapshot)) continue;
     const state = AsyncResult.value(get(environmentCatalog.stateAtom(environmentId)));
