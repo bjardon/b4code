@@ -19,7 +19,13 @@ import { environmentCatalog } from "../../connection/catalog";
 import { useSetEnvironmentPinned } from "../../hooks/useEnvironmentPin";
 import { isElectron } from "../../env";
 import { cn } from "../../lib/utils";
-import { poweredSandboxesAtom } from "../../state/boatSandboxes";
+import {
+  poweredSandboxesAtom,
+  stopSandbox,
+  useSandboxStops,
+  useSandboxWakes,
+  wakeSandbox,
+} from "../../state/boatSandboxes";
 import { useQuietThreadShells } from "../../state/entities";
 import { type EnvironmentPresentation, useEnvironments } from "../../state/environments";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -34,6 +40,7 @@ import { Button } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { SidebarContent, SidebarGroup, useSidebarMobile } from "../ui/sidebar";
+import { toastManager } from "../ui/toast";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./SidebarChrome";
 
 const isPrimary = (environment: EnvironmentPresentation) =>
@@ -128,7 +135,13 @@ export function EnvironmentsSidebar() {
           ) : null}
           {groups.map((group) => (
             <section key={group.key} aria-label={group.label}>
-              {groups.length > 1 ? (
+              {group.key === "sandboxes" ? (
+                <SandboxesGroupHeader
+                  label={group.label}
+                  rows={group.rows}
+                  workingByEnvironment={workingByEnvironment}
+                />
+              ) : groups.length > 1 ? (
                 <h3 className="px-2 pt-3 pb-1 font-medium text-muted-foreground text-xs">
                   {group.label}
                 </h3>
@@ -169,6 +182,119 @@ export function EnvironmentsSidebar() {
   );
 }
 
+/** The Sandboxes heading, with Wake all and Stop all in an actions menu. */
+function SandboxesGroupHeader({
+  label,
+  rows,
+  workingByEnvironment,
+}: {
+  label: string;
+  rows: ReadonlyArray<EnvironmentPresentation>;
+  workingByEnvironment: ReadonlyMap<EnvironmentId, number>;
+}) {
+  const gt = useGT();
+  const sandboxes = useAtomValue(poweredSandboxesAtom);
+  const waking = useSandboxWakes((state) => state.waking);
+  const stopping = useSandboxStops((state) => state.stopping);
+  const [confirmingStop, setConfirmingStop] = useState(false);
+
+  const powerOf = (environmentId: EnvironmentId) =>
+    waking.has(environmentId)
+      ? "waking"
+      : stopping.has(environmentId)
+        ? "stopping"
+        : sandboxes.get(environmentId)?.status.power;
+  const wakeable = rows.filter((row) => {
+    const power = powerOf(row.environmentId);
+    return power === "stopped" || power === "failed";
+  });
+  const stoppable = rows.filter((row) => powerOf(row.environmentId) === "running");
+  const working = stoppable.reduce(
+    (total, row) => total + (workingByEnvironment.get(row.environmentId) ?? 0),
+    0,
+  );
+
+  const wakeAll = () => {
+    for (const row of wakeable) {
+      void wakeSandbox(row.environmentId).catch((error: unknown) => {
+        toastManager.add({
+          type: "error",
+          title: gt`${{ label: row.label }} did not wake`,
+          description: error instanceof Error ? error.message : String(error),
+        });
+      });
+    }
+  };
+  const stopAll = () => {
+    setConfirmingStop(false);
+    for (const row of stoppable) {
+      void stopSandbox(row.environmentId).then((failure) => {
+        if (failure === null) return;
+        toastManager.add({
+          type: "error",
+          title: gt`${{ label: row.label }} did not stop`,
+          description: failure,
+        });
+      });
+    }
+  };
+
+  return (
+    <>
+      <div className="group/sandboxes flex items-center gap-1 pt-2 pe-1.5 ps-2">
+        <h3 className="min-w-0 flex-1 truncate py-1 font-medium text-muted-foreground text-xs">
+          {label}
+        </h3>
+        <span className="flex opacity-0 group-focus-within/sandboxes:opacity-100 group-hover/sandboxes:opacity-100 has-data-popup-open:opacity-100 pointer-coarse:opacity-100">
+          <Menu>
+            <MenuTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="ghost-muted"
+                  size="icon-xs"
+                  aria-label={gt`Sandbox actions`}
+                />
+              }
+            >
+              <EllipsisIcon className="size-3.5" />
+            </MenuTrigger>
+            <MenuPopup align="end">
+              <MenuItem disabled={wakeable.length === 0} onClick={wakeAll}>
+                <PowerIcon />
+                {gt`Wake all`}
+              </MenuItem>
+              <MenuItem
+                variant="destructive"
+                disabled={stoppable.length === 0}
+                onClick={() => (working > 0 ? setConfirmingStop(true) : stopAll())}
+              >
+                <PowerOffIcon />
+                {gt`Stop all`}
+              </MenuItem>
+            </MenuPopup>
+          </Menu>
+        </span>
+      </div>
+      {confirmingStop ? (
+        <div className="mx-2 mb-1.5 rounded-lg border border-sidebar-border bg-background p-2.5 text-xs">
+          <p>
+            {gt`${plural({ count: working }, { one: part`${{ count: working }} thread is working in these sandboxes. Stopping them ends it.`, other: part`${{ count: working }} threads are working in these sandboxes. Stopping them ends them.` })}`}
+          </p>
+          <div className="mt-2 flex gap-1.5">
+            <Button size="xs" variant="destructive" onClick={stopAll}>
+              {gt`Stop all anyway`}
+            </Button>
+            <Button size="xs" variant="ghost" onClick={() => setConfirmingStop(false)}>
+              {gt`Cancel`}
+            </Button>
+          </div>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
 function EnvironmentSidebarRow({
   environment,
   working,
@@ -189,7 +315,6 @@ function EnvironmentSidebarRow({
   const sandbox = useSandboxPower(environment.environmentId);
   const retryNow = useAtomCommand(environmentCatalog.retryNow);
   const [confirmingStop, setConfirmingStop] = useState(false);
-  const [stopPending, setStopPending] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
   const setPinned = useSetEnvironmentPinned();
   const { enabled } = environment.entry;
@@ -199,9 +324,7 @@ function EnvironmentSidebarRow({
   const stop = async () => {
     if (sandbox === null) return;
     setConfirmingStop(false);
-    setStopPending(true);
     await sandbox.stop();
-    setStopPending(false);
   };
 
   const workingText = working > 0 ? gt`${{ count: working }} working` : null;
@@ -219,7 +342,7 @@ function EnvironmentSidebarRow({
             ? "bg-muted-foreground/40"
             : "bg-warning";
     statusParts = [
-      stopPending ? gt`Stopping…` : sandbox.text,
+      sandbox.text,
       sandbox.canStop && status.stopsAt !== null
         ? gt`stops at ${{ time: formatClockTime(status.stopsAt) }}`
         : null,
@@ -286,7 +409,7 @@ function EnvironmentSidebarRow({
             {gt`Wake`}
           </Button>
         ) : null}
-        {sandbox?.canStop && !stopPending ? (
+        {sandbox?.canStop ? (
           <SharedTooltipTrigger
             render={
               <Button
