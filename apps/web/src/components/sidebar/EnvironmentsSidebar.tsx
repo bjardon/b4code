@@ -2,13 +2,22 @@ import { connectionStatusText } from "@t3tools/client-runtime/connection";
 import { isThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
 import { type EnvironmentId, resolveEnvironmentMachineKind } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
-import { useNavigate } from "@tanstack/react-router";
+import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import * as DateTime from "effect/DateTime";
 import { part, plural, useGT, useMessages } from "gt-react";
-import { PowerIcon, PowerOffIcon, Settings2Icon } from "lucide-react";
+import {
+  EllipsisIcon,
+  PencilIcon,
+  PinIcon,
+  PinOffIcon,
+  PowerIcon,
+  PowerOffIcon,
+  Settings2Icon,
+} from "lucide-react";
 import { useState } from "react";
 
 import { environmentCatalog } from "../../connection/catalog";
+import { useSetEnvironmentPinned } from "../../hooks/useEnvironmentPin";
 import { isElectron } from "../../env";
 import { cn } from "../../lib/utils";
 import { poweredSandboxesAtom } from "../../state/boatSandboxes";
@@ -17,8 +26,13 @@ import { type EnvironmentPresentation, useEnvironments } from "../../state/envir
 import { useAtomCommand } from "../../state/use-atom-command";
 import { connectionPhaseDotClassName } from "../ConnectionStatusDot";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
+import { useSavedEnvironmentActions } from "../environments/useSavedEnvironmentActions";
+import { AddEnvironmentDialog } from "../settings/AddEnvironmentDialog";
 import { useSandboxPower } from "../settings/BoatSandboxPower";
+import { EnvironmentIconMenu } from "../settings/EnvironmentIconPicker";
+import { RenameEnvironmentDialog } from "../settings/RenameEnvironmentDialog";
 import { Button } from "../ui/button";
+import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { SidebarContent, SidebarGroup, useSidebarMobile } from "../ui/sidebar";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./SidebarChrome";
@@ -34,6 +48,15 @@ export function EnvironmentsSidebar() {
   const { environments } = useEnvironments();
   const sandboxes = useAtomValue(poweredSandboxesAtom);
   const threads = useQuietThreadShells();
+  const actions = useSavedEnvironmentActions();
+  const [addOpen, setAddOpen] = useState(false);
+  const [addError, setAddError] = useState<string | null>(null);
+  const openEnvironmentId = useLocation({
+    select: (location) => {
+      const match = /^\/environments\/([^/]+)$/.exec(location.pathname);
+      return match ? decodeURIComponent(match[1]!) : null;
+    },
+  });
 
   const workingByEnvironment = new Map<EnvironmentId, number>();
   for (const thread of threads) {
@@ -44,7 +67,7 @@ export function EnvironmentsSidebar() {
     );
   }
   const byLabel = (left: EnvironmentPresentation, right: EnvironmentPresentation) =>
-    left.label.localeCompare(right.label);
+    Number(right.pinned) - Number(left.pinned) || left.label.localeCompare(right.label);
   const sandboxRows = environments
     .filter((environment) => sandboxes.has(environment.environmentId))
     .toSorted(byLabel);
@@ -62,8 +85,11 @@ export function EnvironmentsSidebar() {
     },
   ].filter((group) => group.rows.length > 0);
 
-  const manage = () => {
+  const closeMobileSheet = () => {
     if (isMobile) setOpenMobile(false);
+  };
+  const manage = () => {
+    closeMobileSheet();
     void navigate({ to: "/settings/connections" });
   };
 
@@ -114,13 +140,31 @@ export function EnvironmentsSidebar() {
                     key={environment.environmentId}
                     environment={environment}
                     working={workingByEnvironment.get(environment.environmentId) ?? 0}
+                    selected={openEnvironmentId === environment.environmentId}
+                    removing={actions.removingId === environment.environmentId}
+                    onOpen={closeMobileSheet}
+                    onRemove={() => void actions.remove(environment)}
                   />
                 ))}
               </ul>
             </section>
           ))}
+          <div className="px-1 pt-2">
+            <AddEnvironmentDialog
+              open={addOpen}
+              routeTarget={null}
+              error={addError}
+              savedEnvironments={environments.filter((environment) => !isPrimary(environment))}
+              onOpenChange={(open) => {
+                setAddOpen(open);
+                if (!open) setAddError(null);
+              }}
+              onErrorChange={setAddError}
+            />
+          </div>
         </SidebarGroup>
       </SidebarContent>
+      {actions.dialog}
       <SidebarChromeFooter />
     </div>
   );
@@ -136,9 +180,17 @@ function formatClockTime(dateTime: DateTime.Utc) {
 function EnvironmentSidebarRow({
   environment,
   working,
+  selected,
+  removing,
+  onOpen,
+  onRemove,
 }: {
   environment: EnvironmentPresentation;
   working: number;
+  selected: boolean;
+  removing: boolean;
+  onOpen: () => void;
+  onRemove: () => void;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -146,8 +198,11 @@ function EnvironmentSidebarRow({
   const retryNow = useAtomCommand(environmentCatalog.retryNow);
   const [confirmingStop, setConfirmingStop] = useState(false);
   const [stopPending, setStopPending] = useState(false);
+  const [renameOpen, setRenameOpen] = useState(false);
+  const setPinned = useSetEnvironmentPinned();
   const { enabled } = environment.entry;
   const phase = environment.connection.phase;
+  const primary = isPrimary(environment);
 
   const stop = async () => {
     if (sandbox === null) return;
@@ -184,7 +239,7 @@ function EnvironmentSidebarRow({
   } else {
     dotClassName = connectionPhaseDotClassName(phase);
     statusParts = [
-      isPrimary(environment) && phase === "connected"
+      primary && phase === "connected"
         ? gt`This machine`
         : connectionStatusText(environment.connection, messages),
       workingText,
@@ -193,33 +248,46 @@ function EnvironmentSidebarRow({
   const canReconnect =
     sandbox === null &&
     enabled &&
-    !isPrimary(environment) &&
+    !primary &&
     (phase === "offline" || phase === "error" || phase === "available");
 
   return (
     <li className="flex flex-col">
-      <div className="flex min-h-11 items-center gap-2.5 rounded-lg px-2 py-1.5">
-        <span className="relative flex size-7 shrink-0 items-center justify-center rounded-md bg-accent">
-          <EnvironmentMachineIcon
-            aria-hidden
-            environmentId={environment.environmentId}
-            kind={resolveEnvironmentMachineKind(environment.serverConfig)}
-            className="size-4 text-muted-foreground"
-          />
-          <span
-            aria-hidden
-            className={cn(
-              "absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full ring-2 ring-sidebar",
-              dotClassName,
-            )}
-          />
-        </span>
-        <div className={cn("min-w-0 flex-1", !enabled && "opacity-60")}>
-          <p className="truncate text-sm">{environment.label}</p>
-          <p className="truncate text-muted-foreground text-xs">
-            {statusParts.filter((part) => part !== null).join(" · ")}
-          </p>
-        </div>
+      <div
+        className={cn(
+          "group/env flex min-h-11 items-center gap-1.5 rounded-lg pe-1.5 hover:bg-accent/60",
+          selected && "bg-accent hover:bg-accent",
+        )}
+      >
+        <Link
+          to="/environments/$environmentId"
+          params={{ environmentId: environment.environmentId }}
+          aria-current={selected ? "page" : undefined}
+          onClick={onOpen}
+          className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg py-1.5 ps-2 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+        >
+          <span className="relative flex size-7 shrink-0 items-center justify-center rounded-md bg-accent">
+            <EnvironmentMachineIcon
+              aria-hidden
+              environmentId={environment.environmentId}
+              kind={resolveEnvironmentMachineKind(environment.serverConfig)}
+              className="size-4 text-muted-foreground"
+            />
+            <span
+              aria-hidden
+              className={cn(
+                "absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full ring-2 ring-sidebar",
+                dotClassName,
+              )}
+            />
+          </span>
+          <div className={cn("min-w-0 flex-1", !enabled && "opacity-60")}>
+            <p className="truncate text-sm">{environment.label}</p>
+            <p className="truncate text-muted-foreground text-xs">
+              {statusParts.filter((part) => part !== null).join(" · ")}
+            </p>
+          </div>
+        </Link>
         {sandbox?.canWake ? (
           <Button size="xs" variant="outline" onClick={sandbox.wake}>
             <PowerIcon />
@@ -227,15 +295,20 @@ function EnvironmentSidebarRow({
           </Button>
         ) : null}
         {sandbox?.canStop && !stopPending ? (
-          <Button
-            size="xs"
-            variant="outline"
-            aria-expanded={working > 0 ? confirmingStop : undefined}
-            onClick={() => (working > 0 ? setConfirmingStop((open) => !open) : void stop())}
+          <SharedTooltipTrigger
+            render={
+              <Button
+                size="icon-xs"
+                variant="ghost-muted"
+                aria-label={gt`Stop ${{ environment: environment.label }}`}
+                aria-expanded={working > 0 ? confirmingStop : undefined}
+                onClick={() => (working > 0 ? setConfirmingStop((open) => !open) : void stop())}
+              />
+            }
+            label={gt`Stop`}
           >
             <PowerOffIcon />
-            {gt`Stop`}
-          </Button>
+          </SharedTooltipTrigger>
         ) : null}
         {canReconnect ? (
           <Button
@@ -246,6 +319,56 @@ function EnvironmentSidebarRow({
             {gt`Reconnect`}
           </Button>
         ) : null}
+        <span className="flex opacity-0 group-focus-within/env:opacity-100 group-hover/env:opacity-100 has-data-popup-open:opacity-100 pointer-coarse:opacity-100">
+          <Menu>
+            <MenuTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="ghost-muted"
+                  size="icon-xs"
+                  disabled={removing}
+                  aria-label={gt`More actions for ${{ label: environment.label }}`}
+                />
+              }
+            >
+              <EllipsisIcon className="size-3.5" />
+            </MenuTrigger>
+            <MenuPopup align="end">
+              <MenuItem onClick={() => setPinned(environment.environmentId, !environment.pinned)}>
+                {environment.pinned ? <PinOffIcon /> : <PinIcon />}
+                {environment.pinned
+                  ? gt({ context: "verb, unpin an environment" })`Unpin`
+                  : gt({ context: "verb, pin an environment" })`Pin`}
+              </MenuItem>
+              <EnvironmentIconMenu
+                environmentId={environment.environmentId}
+                serverConfig={environment.serverConfig}
+              />
+              <MenuItem onClick={() => setRenameOpen(true)}>
+                <PencilIcon />
+                {gt`Rename…`}
+              </MenuItem>
+              {primary ? null : (
+                <>
+                  <MenuSeparator />
+                  <MenuItem variant="destructive" onClick={onRemove}>
+                    {removing ? gt`Removing…` : gt`Remove from this device…`}
+                  </MenuItem>
+                </>
+              )}
+            </MenuPopup>
+          </Menu>
+        </span>
+        <RenameEnvironmentDialog
+          open={renameOpen}
+          onOpenChange={setRenameOpen}
+          target={{
+            environmentId: environment.environmentId,
+            label: environment.label,
+            serverConfig: phase === "connected" ? environment.serverConfig : null,
+          }}
+        />
       </div>
       {confirmingStop && sandbox !== null ? (
         <div className="mx-2 mb-1.5 rounded-lg border border-sidebar-border bg-background p-2.5 text-xs">

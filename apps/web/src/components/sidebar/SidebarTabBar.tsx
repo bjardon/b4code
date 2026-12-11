@@ -7,6 +7,7 @@ import { memo, type ReactNode } from "react";
 import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
 import { poweredSandboxesAtom } from "../../state/boatSandboxes";
 import { useIssuesSupported, usePullRequestsSupported } from "../../state/environments";
+import { environmentPresentations } from "../../state/presentation";
 import { readIssueListPreferences } from "../issue/issueListPreferences";
 import { IssueGlyph } from "../issue/issuePresentation";
 import { readPullRequestListPreferences } from "../pullRequest/pullRequestListPreferences";
@@ -68,9 +69,12 @@ export const SidebarTabBar = memo(function SidebarTabBar() {
   const issuesSupported = useIssuesSupported();
   const [hiddenEntries] = useHiddenNavigationEntries();
   const sandboxes = useAtomValue(poweredSandboxesAtom);
+  const presentations = useAtomValue(environmentPresentations.presentationsAtom);
   let runningSandboxes = 0;
-  for (const sandbox of sandboxes.values()) {
-    if (sandbox.status.power === "running") runningSandboxes += 1;
+  // A controller can report sandboxes this device never saved; the list wouldn't show them.
+  for (const [environmentId, sandbox] of sandboxes) {
+    if (sandbox.status.power === "running" && presentations.has(environmentId))
+      runningSandboxes += 1;
   }
 
   // Tabs only swap the sidebar list; the links below open a page, so they close the mobile sheet.
