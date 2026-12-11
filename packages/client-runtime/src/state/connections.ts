@@ -220,6 +220,18 @@ export function createEnvironmentCatalogAtoms<R, E>(
         Effect.flatMap((registry) => registry.retryNow(environmentId)),
       ),
   });
+  const setConnectionHeld = createRuntimeCommand(runtime, {
+    label: "environment-catalog:set-connection-held",
+    scheduler: commandScheduler,
+    concurrency: serial,
+    execute: (input: { readonly environmentId: EnvironmentIdType; readonly held: boolean }) =>
+      EnvironmentRegistry.EnvironmentRegistry.pipe(
+        Effect.flatMap(
+          (registry) =>
+            registry.setConnectionHeld?.(input.environmentId, input.held) ?? Effect.void,
+        ),
+      ),
+  });
   const checkHttpOrigin = createCheckHttpOriginCommand(runtime);
 
   return {
@@ -237,6 +249,7 @@ export function createEnvironmentCatalogAtoms<R, E>(
     reorderRoutes,
     removeRelayEnvironments,
     retryNow,
+    setConnectionHeld,
     checkHttpOrigin,
     setEnabled,
     setPinned,

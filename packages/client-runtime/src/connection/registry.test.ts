@@ -45,6 +45,7 @@ import {
   isRelayLearnedRoute,
 } from "./routes.ts";
 import {
+  type ConnectionAttemptError,
   ConnectionTransientError,
   ConnectionBlockedError,
   BearerConnectionTarget,
@@ -165,7 +166,7 @@ const makeHarness = Effect.fn("TestEnvironmentRegistry.makeHarness")(function* (
     readonly prepareRoute?: (target: ConnectionTarget) => ConnectionBlockedError | undefined;
     readonly beforePrepareRoute?: (
       target: ConnectionTarget,
-    ) => Effect.Effect<ConnectionBlockedError | undefined>;
+    ) => Effect.Effect<ConnectionAttemptError | undefined>;
     readonly initialDisabled?: ReadonlyArray<EnvironmentId>;
     readonly initialPinned?: ReadonlyArray<EnvironmentId>;
     readonly directEndpoints?: ServerConfig["directEndpoints"];
@@ -1122,6 +1123,69 @@ describe("EnvironmentRegistry", () => {
         );
       }).pipe(Effect.provide(harness.layer));
     }),
+  );
+
+  it.effect(
+    "holding a connection pauses retries without disabling and resumes cleanly on release",
+    () =>
+      Effect.gen(function* () {
+        const environmentId = RELAY_TARGET.environmentId;
+        const attempts = yield* Ref.make(0);
+        const shouldFail = yield* Ref.make(true);
+        const harness = yield* makeHarness([RELAY_TARGET], [], [], {
+          beforePrepareRoute: () =>
+            Effect.gen(function* () {
+              yield* Ref.update(attempts, (count) => count + 1);
+              if (yield* Ref.get(shouldFail)) {
+                return new ConnectionTransientError({
+                  reason: "network",
+                  detail: "sandbox stopped",
+                });
+              }
+              return undefined;
+            }),
+        });
+
+        yield* Effect.gen(function* () {
+          const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+          yield* registry.start;
+          const backingOff = yield* awaitConnectionState(
+            registry,
+            environmentId,
+            (state) => state.phase === "backoff",
+          );
+          expect(backingOff.attempt).toBe(1);
+          expect(yield* Ref.get(attempts)).toBe(1);
+
+          yield* registry.setConnectionHeld!(environmentId, true);
+          const heldState = yield* awaitConnectionState(
+            registry,
+            environmentId,
+            (state) => state.phase === "available",
+          );
+          expect(heldState.lastFailure).toBeNull();
+          expect(heldState.retryAt).toBeNull();
+          expect((yield* SubscriptionRef.get(registry.entries)).get(environmentId)?.enabled).toBe(
+            true,
+          );
+          expect((yield* Ref.get(harness.storedDisabled)).has(environmentId)).toBe(false);
+
+          yield* TestClock.adjust("5 minutes");
+          yield* registry.setEnabled(environmentId, true);
+          yield* TestClock.adjust("5 minutes");
+          expect(yield* Ref.get(attempts)).toBe(1);
+
+          yield* Ref.set(shouldFail, false);
+          yield* registry.setConnectionHeld!(environmentId, false);
+          const connected = yield* awaitConnectionState(
+            registry,
+            environmentId,
+            (state) => state.phase === "connected",
+          );
+          expect(connected.attempt).toBe(1);
+          expect(yield* Ref.get(attempts)).toBe(2);
+        }).pipe(Effect.provide(harness.layer));
+      }),
   );
 
   it.effect("re-registering a switched-off environment keeps it off", () =>

@@ -25,7 +25,12 @@ import {
   sandboxPower,
   sandboxStopsAt,
 } from "./BoatApi.ts";
-import { type BoatManagedSandbox, readBoatConfig } from "./BoatConfig.ts";
+import {
+  type BoatManagedSandbox,
+  idleStopMinutes,
+  readBoatConfig,
+  writeIdleStopMinutes,
+} from "./BoatConfig.ts";
 
 /** boat is ready in ~20 s and b4-code answers about a minute later; allow for a slow host. */
 const WAKE_TIMEOUT = "6 minutes";
@@ -54,6 +59,9 @@ export class BoatSandboxes extends Context.Service<
     readonly sandboxFor: (
       environmentId: EnvironmentId,
     ) => Effect.Effect<Option.Option<BoatManagedSandbox>, BoatSandboxError>;
+    /** The idle window of the sandbox this server runs on, or null when it is not one. */
+    readonly idleStop: Effect.Effect<number | null, BoatSandboxError>;
+    readonly setIdleStop: (minutes: number) => Effect.Effect<number, BoatSandboxError>;
   }
 >()("t3/boat/BoatSandboxes") {}
 
@@ -272,6 +280,17 @@ const make = Effect.gen(function* () {
     ensureAwake,
     sandboxFor: Effect.fn("BoatSandboxes.sandboxFor")(function* (environmentId) {
       return Option.map(yield* resolve(environmentId), ({ sandbox }) => sandbox);
+    }),
+    idleStop: loadConfig.pipe(
+      Effect.map((config) =>
+        Option.isSome(config) && config.value.self !== undefined
+          ? idleStopMinutes(config.value.self)
+          : null,
+      ),
+      Effect.withSpan("BoatSandboxes.idleStop"),
+    ),
+    setIdleStop: Effect.fn("BoatSandboxes.setIdleStop")(function* (minutes) {
+      return yield* provided(writeIdleStopMinutes(minutes));
     }),
   });
 });

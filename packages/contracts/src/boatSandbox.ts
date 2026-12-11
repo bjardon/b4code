@@ -75,6 +75,13 @@ export const BoatSandboxSetupProjectResult = Schema.Struct({
 });
 export type BoatSandboxSetupProjectResult = typeof BoatSandboxSetupProjectResult.Type;
 
+/** Minutes without a running turn before a sandbox's own server stops it; boat allows at most 2 hours. */
+export const BoatIdleStopMinutes = Schema.Int.check(Schema.isBetween({ minimum: 5, maximum: 120 }));
+export type BoatIdleStopMinutes = typeof BoatIdleStopMinutes.Type;
+
+export const BoatIdleStopInput = Schema.Struct({ minutes: BoatIdleStopMinutes });
+export type BoatIdleStopInput = typeof BoatIdleStopInput.Type;
+
 export class BoatSandboxError extends Schema.TaggedError<BoatSandboxError>()("BoatSandboxError", {
   message: Schema.String,
 }) {}
@@ -85,6 +92,8 @@ export const BOAT_SANDBOX_WS_METHODS = {
   stop: "boatSandboxes.stop",
   moveThread: "boatSandboxes.moveThread",
   setupProject: "boatSandboxes.setupProject",
+  idleStop: "boatSandboxes.idleStop",
+  setIdleStop: "boatSandboxes.setIdleStop",
 } as const;
 
 const error = Schema.Union([BoatSandboxError, EnvironmentAuthorizationError]);
@@ -114,6 +123,18 @@ export const BoatSandboxRpcs = [
   Rpc.make(BOAT_SANDBOX_WS_METHODS.setupProject, {
     payload: BoatSandboxSetupProjectInput,
     success: BoatSandboxSetupProjectResult,
+    error,
+  }),
+  /** Asked of the sandbox's own server; null when this server is not a sandbox that stops itself. */
+  Rpc.make(BOAT_SANDBOX_WS_METHODS.idleStop, {
+    payload: Schema.Struct({}),
+    // `boat configure --idle-minutes` may have saved a value outside the choices this sets.
+    success: Schema.NullOr(Schema.Number),
+    error,
+  }),
+  Rpc.make(BOAT_SANDBOX_WS_METHODS.setIdleStop, {
+    payload: BoatIdleStopInput,
+    success: BoatIdleStopMinutes,
     error,
   }),
 ] as const;

@@ -16,7 +16,7 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import { msg } from "gt-react";
 import { create } from "zustand";
 
-import { environmentCatalog } from "../connection/catalog";
+import { environmentCatalog, heldConnectionEnvironmentIdsAtom } from "../connection/catalog";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { m } from "../i18n/messages";
 import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -90,6 +90,68 @@ export const useSandboxWakes = create<{ readonly waking: ReadonlySet<Environment
   waking: new Set(),
 }));
 
+const awaitingWakeRefresh = new Map<EnvironmentId, () => void>();
+let appliedHeld = new Set<EnvironmentId>();
+
+function clearAwaitingWakeRefresh(environmentId: EnvironmentId) {
+  const unsubscribe = awaitingWakeRefresh.get(environmentId);
+  if (unsubscribe === undefined) return;
+  awaitingWakeRefresh.delete(environmentId);
+  unsubscribe();
+}
+
+function syncHeldSandboxConnections() {
+  const sandboxes = appAtomRegistry.get(poweredSandboxesAtom);
+  const waking = useSandboxWakes.getState().waking;
+  const nextHeld = new Set<EnvironmentId>();
+  for (const [environmentId, { status }] of sandboxes) {
+    if (
+      status.power === "stopped" &&
+      !waking.has(environmentId) &&
+      !awaitingWakeRefresh.has(environmentId)
+    ) {
+      nextHeld.add(environmentId);
+    }
+  }
+  let changed = false;
+  for (const environmentId of nextHeld) {
+    if (appliedHeld.has(environmentId)) continue;
+    changed = true;
+    void runAtomCommand(appAtomRegistry, environmentCatalog.setConnectionHeld, {
+      environmentId,
+      held: true,
+    });
+  }
+  for (const environmentId of appliedHeld) {
+    if (nextHeld.has(environmentId)) continue;
+    changed = true;
+    void runAtomCommand(appAtomRegistry, environmentCatalog.setConnectionHeld, {
+      environmentId,
+      held: false,
+    });
+  }
+  if (changed) {
+    appliedHeld = nextHeld;
+    appAtomRegistry.set(heldConnectionEnvironmentIdsAtom, nextHeld);
+  }
+}
+
+/**
+ * Holds connections to sandboxes whose controller reports them `stopped`,
+ * releasing them as soon as power leaves `stopped` or becomes unknown.
+ */
+export function startBoatSandboxConnectionHold(): () => void {
+  const unsubscribe = appAtomRegistry.subscribe(poweredSandboxesAtom, syncHeldSandboxConnections, {
+    immediate: true,
+  });
+  return () => {
+    unsubscribe();
+    for (const environmentId of awaitingWakeRefresh.keys()) {
+      clearAwaitingWakeRefresh(environmentId);
+    }
+  };
+}
+
 function setWaking(environmentId: EnvironmentId, waking: boolean) {
   useSandboxWakes.setState(({ waking: current }) => {
     const next = new Set(current);
@@ -97,6 +159,7 @@ function setWaking(environmentId: EnvironmentId, waking: boolean) {
     else next.delete(environmentId);
     return { waking: next };
   });
+  syncHeldSandboxConnections();
 }
 
 const RECONNECT_TIMEOUT_MS = 60_000;
@@ -148,7 +211,10 @@ export function wakeSandbox(environmentId: EnvironmentId): Promise<void> {
   if (sandbox === null) {
     return Promise.reject(new Error(m(msg("No connected server powers this sandbox."))));
   }
+  const listAtom = list({ environmentId: sandbox.controllerEnvironmentId, input: {} });
+  clearAwaitingWakeRefresh(environmentId);
   setWaking(environmentId, true);
+  let woke = false;
   const wake = (async () => {
     const result = await runAtomCommand(appAtomRegistry, boatSandboxEnvironment.wake, {
       environmentId: sandbox.controllerEnvironmentId,
@@ -160,8 +226,19 @@ export function wakeSandbox(environmentId: EnvironmentId): Promise<void> {
           m(msg("The sandbox did not wake.")),
       );
     }
+    woke = true;
     await waitForConnection(environmentId);
   })().finally(() => {
+    // Keep the hold off until the wake-triggered list refresh settles so a fast
+    // reconnect does not immediately re-hold on the pre-wake "stopped" snapshot.
+    if (woke && appAtomRegistry.get(listAtom).waiting) {
+      const unsubscribe = appAtomRegistry.subscribe(listAtom, (result) => {
+        if (result.waiting) return;
+        clearAwaitingWakeRefresh(environmentId);
+        syncHeldSandboxConnections();
+      });
+      awaitingWakeRefresh.set(environmentId, unsubscribe);
+    }
     wakesInFlight.delete(environmentId);
     setWaking(environmentId, false);
   });

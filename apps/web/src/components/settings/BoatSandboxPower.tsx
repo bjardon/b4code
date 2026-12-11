@@ -1,6 +1,7 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { BoatSandboxPower as Power, EnvironmentId } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import { PowerIcon, PowerOffIcon } from "lucide-react";
 import { useGT } from "gt-react";
 
@@ -15,6 +16,13 @@ import {
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+
+export function formatClockTime(dateTime: DateTime.Utc) {
+  return new Date(DateTime.toEpochMillis(dateTime)).toLocaleTimeString([], {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
 
 /** Power state, label, and actions for a powered sandbox, or null for any other environment. */
 export function useSandboxPower(environmentId: EnvironmentId) {

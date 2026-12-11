@@ -202,6 +202,10 @@ export class EnvironmentRegistry extends Context.Service<
       environmentId: EnvironmentId,
       error: ConnectionBlockedError | null,
     ) => Effect.Effect<void, Persistence.ConnectionPersistenceError>;
+    readonly setConnectionHeld?: (
+      environmentId: EnvironmentId,
+      held: boolean,
+    ) => Effect.Effect<void>;
     readonly state: (
       environmentId: EnvironmentId,
     ) => Effect.Effect<SupervisorConnectionState, EnvironmentNotRegisteredError>;
@@ -312,6 +316,9 @@ export const make = Effect.gen(function* () {
   const pinnedEnvironmentIds = yield* Ref.make<ReadonlySet<EnvironmentId>>(
     initialPinnedEnvironmentIds,
   );
+  const heldEnvironmentIds = yield* Ref.make<ReadonlySet<EnvironmentId>>(new Set());
+  const isDesired = (entry: ConnectionCatalogEntry, held: ReadonlySet<EnvironmentId>) =>
+    entry.enabled && entry.unsupportedReason === undefined && !held.has(entry.target.environmentId);
   interface LeaseLock {
     readonly semaphore: Semaphore.Semaphore;
     readonly users: number;
@@ -399,10 +406,11 @@ export const make = Effect.gen(function* () {
         Effect.gen(function* () {
           const environmentId = entry.target.environmentId;
           const scope = yield* Scope.fork(registryScope);
+          const held = yield* Ref.get(heldEnvironmentIds);
           const supervisor = yield* EnvironmentSupervisor.make(entry, {
             // Seed the intent to avoid publishing a false switched-off state
             // before an enabled, compatible environment starts connecting.
-            initiallyDesired: entry.enabled && entry.unsupportedReason === undefined,
+            initiallyDesired: isDesired(entry, held),
             learnRoutes: (input) => learnRoutes({ environmentId, ...input }),
             followLabel: (label) => followServerLabel(environmentId, label),
           }).pipe(
@@ -869,6 +877,12 @@ export const make = Effect.gen(function* () {
             next.delete(environmentId);
             return next;
           });
+          yield* Ref.update(heldEnvironmentIds, (current) => {
+            if (!current.has(environmentId)) return current;
+            const next = new Set(current);
+            next.delete(environmentId);
+            return next;
+          });
           yield* closeServiceScope(environmentId);
           yield* SubscriptionRef.update(entries, (current) => {
             const next = new Map(current);
@@ -955,6 +969,12 @@ export const make = Effect.gen(function* () {
       return next;
     });
     yield* Ref.update(pinnedEnvironmentIds, (current) => {
+      if (!current.has(environmentId)) return current;
+      const next = new Set(current);
+      next.delete(environmentId);
+      return next;
+    });
+    yield* Ref.update(heldEnvironmentIds, (current) => {
       if (!current.has(environmentId)) return current;
       const next = new Set(current);
       next.delete(environmentId);
@@ -1228,9 +1248,10 @@ export const make = Effect.gen(function* () {
           nextEntries.set(environmentId, next);
           return nextEntries;
         });
+        const desired = isDesired(next, yield* Ref.get(heldEnvironmentIds));
         if (lease !== undefined) {
-          yield* enabled ? lease.supervisor.connect : lease.supervisor.disconnect;
-        } else if (enabled) {
+          yield* desired ? lease.supervisor.connect : lease.supervisor.disconnect;
+        } else if (desired) {
           yield* createServiceScope(next);
         }
         // The supervisor only owns the RPC session. A managed SSH backend and
@@ -1352,11 +1373,46 @@ export const make = Effect.gen(function* () {
             new Map(current).set(environmentId, { ...lease, entry: next }),
           );
           if (error !== null) yield* lease.supervisor.disconnect;
-          else if (next.enabled) yield* lease.supervisor.connect;
+          else if (isDesired(next, yield* Ref.get(heldEnvironmentIds))) {
+            yield* lease.supervisor.connect;
+          }
         }
         yield* SubscriptionRef.update(entries, (current) =>
           new Map(current).set(environmentId, next),
         );
+      }),
+    );
+  });
+
+  const setConnectionHeld = Effect.fn("EnvironmentRegistry.setConnectionHeld")(function* (
+    environmentId: EnvironmentId,
+    held: boolean,
+  ) {
+    yield* withLeaseLock(
+      environmentId,
+      Effect.gen(function* () {
+        const changed = yield* Ref.modify(heldEnvironmentIds, (current) => {
+          if (current.has(environmentId) === held) return [false, current] as const;
+          const next = new Set(current);
+          if (held) next.add(environmentId);
+          else next.delete(environmentId);
+          return [true, next] as const;
+        });
+        if (!changed) return;
+        const entry = (yield* SubscriptionRef.get(entries)).get(environmentId);
+        if (entry === undefined || !entry.enabled || entry.unsupportedReason !== undefined) return;
+        const lease = (yield* SubscriptionRef.get(serviceScopes)).get(environmentId);
+        if (lease !== undefined) {
+          if (held) {
+            yield* lease.supervisor.disconnect;
+          } else {
+            // Reset retry state before connecting so a quick hold/release still starts at attempt 1.
+            yield* lease.supervisor.retryNow;
+            yield* lease.supervisor.connect;
+          }
+        } else if (!held) {
+          yield* createServiceScope(entry);
+        }
       }),
     );
   });
@@ -1378,6 +1434,7 @@ export const make = Effect.gen(function* () {
     setEnabled,
     setPinned,
     setCompatibility,
+    setConnectionHeld,
     state,
     stateChanges,
     run,
