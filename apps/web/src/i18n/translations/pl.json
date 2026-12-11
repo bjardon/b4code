@@ -10231,6 +10231,7 @@
   "8a5fb2aa26e564b0": "The sandbox woke, but this app could not reconnect to it.",
   "f6caccf1676b6982": "No connected server powers this sandbox.",
   "860bbdd10452848b": "The sandbox did not wake.",
+  "5c8a442699ec4bae": "The sandbox did not stop.",
   "148bdf408bc16284": "Polecenie t3 jest niedostępne.",
   "1fd1fd941607f813": "Nie udało się wczytać stanu polecenia t3.",
   "9b0bc9933df21dd0": "Dostęp sieciowy desktopa jest niedostępny.",
@@ -13505,6 +13506,7 @@
   ],
   "b51b954619df3afe": ["Reconnect ", ["label"], " to change its settings."],
   "756cbd11aa92383b": ["Wake ", ["label"]],
+  "b80b9f86f2172c46": "Wszystkie projekty",
   "3d799f1cb8173d21": [["minutes"], " min"],
   "51f19b7c1cf2c8ac": "Stop after idle",
   "6564064abdc79fb9": "Stops itself after this long with no running turn.",
@@ -14098,7 +14100,6 @@
   "9d82ebf35bfb4043": "Nic się tutaj jeszcze nie stało.",
   "72676bb6ee0259c2": "Stan",
   "b41dac24853bef0c": "Udział",
-  "b80b9f86f2172c46": "Wszystkie projekty",
   "5bcb1854d06fdb27": [["hidden"], " ukrytych"],
   "e339f34bb2e4ad66": "Dowolny",
   "2b234896c0ffea22": [
@@ -23271,6 +23272,20 @@
   "73e9c5a9984913eb": "Other",
   "03bc8a7318d5c286": "Manage environments",
   "2ed21e23f3fb7ceb": "No saved environments.",
+  "e25f3ef2c8d2c49a": "Sandbox actions",
+  "ccde891e1585fe52": "Wake all",
+  "90a9287acbfc9f3c": "Stop all",
+  "617081ae1b371292": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " thread is working in these sandboxes. Stopping them ends it."],
+        "other": [["count"], " threads are working in these sandboxes. Stopping them ends them."]
+      }
+    ]
+  ],
+  "260100904e9d64a0": "Stop all anyway",
   "45fdbb8441eed2ab": ["Stop ", ["environment"]],
   "d7d74ac6a9f96f6a": "Zatrzymaj",
   "73d28359cd450c43": "Rename…",

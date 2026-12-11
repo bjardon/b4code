@@ -1,4 +1,4 @@
-import { WS_METHODS } from "@t3tools/contracts";
+import { BOAT_SANDBOX_WS_METHODS, WS_METHODS } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 
 import { appAtomRegistry } from "./atomRegistry";
@@ -28,8 +28,11 @@ interface PendingRpcAckRequest {
 const pendingRpcAckRequests = new Map<string, PendingRpcAckRequest>();
 // Background reports nobody waits on. A busy host delays them first, and warning
 // about a request the user never made does not say what is wrong. A sign-in wait
-// lasts as long as the user takes on the forge.
+// lasts as long as the user takes on the forge. A sandbox wake or stop waits for
+// the whole box, and its row already shows the in-between state.
 const untrackedRpcAckMethods = new Set<string>([
+  BOAT_SANDBOX_WS_METHODS.wake,
+  BOAT_SANDBOX_WS_METHODS.stop,
   WS_METHODS.serverGetUsageSummary,
   WS_METHODS.serverReportClientActivity,
   WS_METHODS.sourceControlSignInWait,

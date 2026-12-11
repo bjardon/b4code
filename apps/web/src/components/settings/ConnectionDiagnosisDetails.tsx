@@ -14,6 +14,7 @@ import { ChevronRightIcon } from "lucide-react";
 
 import { APP_VERSION } from "~/branding";
 import { environmentCatalog } from "~/connection/catalog";
+import { usePoweredSandbox, useSandboxStops, useSandboxWakes } from "~/state/boatSandboxes";
 import { type EnvironmentPresentation, useRelayEnvironmentDiscovery } from "~/state/environments";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { useDeadlinePassed } from "../../hooks/useDeadline";
@@ -38,8 +39,23 @@ export function useConnectionDiagnosis(environment: EnvironmentPresentation) {
   const routes = connectionRoutes(environment.entry);
   const relayOnly = routes.length === 1 && hasRelayRoute(environment.entry);
   const phase = environment.connection.phase;
+  const sandbox = usePoweredSandbox(environmentId);
+  const waking = useSandboxWakes((wakes) => wakes.waking.has(environmentId));
+  const stopping = useSandboxStops((stops) => stops.stopping.has(environmentId));
+  // A sandbox that is off, booting or shutting down is expected not to answer.
+  const sandboxInTransit =
+    sandbox !== null &&
+    (waking ||
+      stopping ||
+      sandbox.status.power === "stopped" ||
+      sandbox.status.power === "starting" ||
+      sandbox.status.power === "stopping" ||
+      (sandbox.status.power === "running" && !sandbox.status.serverAnswering));
   const diagnosis =
-    environment.entry.enabled && phase !== "connected" && phase !== "unsupported"
+    environment.entry.enabled &&
+    phase !== "connected" &&
+    phase !== "unsupported" &&
+    !sandboxInTransit
       ? presentConnectionDiagnosis(
           {
             hostLabel: environment.label,
