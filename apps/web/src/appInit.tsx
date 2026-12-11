@@ -44,6 +44,7 @@ import { startEnvironmentThemeRepaint } from "./hooks/useEnvironmentTheme";
 import { startThemeBackground } from "./themeBackground";
 import { readLocalStorageValue, subscribeLocalStorageKey } from "./hooks/useLocalStorage";
 import { startHostEnvironmentLookup } from "./state/primaryEnvironment";
+import { startBoatSandboxConnectionHold } from "./state/boatSandboxes";
 import {
   ensureClientSettingsHydrated,
   getClientSettings,
@@ -315,6 +316,7 @@ export function startAppServices(): AppRouter {
   startKeybindingsUpdateToasts();
   startThreadNotifications(appAtomRegistry, router);
   startHostEnvironmentLookup();
+  startBoatSandboxConnectionHold();
   appAtomRegistry.subscribe(primaryRelayTracingAllowedAtom, setServerRelayTelemetry, {
     immediate: true,
   });

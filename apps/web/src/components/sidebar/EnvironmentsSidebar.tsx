@@ -3,7 +3,6 @@ import { isThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
 import { type EnvironmentId, resolveEnvironmentMachineKind } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
-import * as DateTime from "effect/DateTime";
 import { part, plural, useGT, useMessages } from "gt-react";
 import {
   EllipsisIcon,
@@ -28,7 +27,7 @@ import { connectionPhaseDotClassName } from "../ConnectionStatusDot";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { useSavedEnvironmentActions } from "../environments/useSavedEnvironmentActions";
 import { AddEnvironmentDialog } from "../settings/AddEnvironmentDialog";
-import { useSandboxPower } from "../settings/BoatSandboxPower";
+import { formatClockTime, useSandboxPower } from "../settings/BoatSandboxPower";
 import { EnvironmentIconMenu } from "../settings/EnvironmentIconPicker";
 import { RenameEnvironmentDialog } from "../settings/RenameEnvironmentDialog";
 import { Button } from "../ui/button";
@@ -168,13 +167,6 @@ export function EnvironmentsSidebar() {
       <SidebarChromeFooter />
     </div>
   );
-}
-
-function formatClockTime(dateTime: DateTime.Utc) {
-  return new Date(DateTime.toEpochMillis(dateTime)).toLocaleTimeString([], {
-    hour: "numeric",
-    minute: "2-digit",
-  });
 }
 
 function EnvironmentSidebarRow({
