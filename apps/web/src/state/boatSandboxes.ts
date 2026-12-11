@@ -106,7 +106,7 @@ function syncHeldSandboxConnections() {
   const nextHeld = new Set<EnvironmentId>();
   for (const [environmentId, { status }] of sandboxes) {
     if (
-      status.power === "stopped" &&
+      (status.power === "stopped" || status.power === "stopping") &&
       !waking.has(environmentId) &&
       !awaitingWakeRefresh.has(environmentId)
     ) {
@@ -137,8 +137,8 @@ function syncHeldSandboxConnections() {
 }
 
 /**
- * Holds connections to sandboxes whose controller reports them `stopped`,
- * releasing them as soon as power leaves `stopped` or becomes unknown.
+ * Holds connections to sandboxes whose controller reports them `stopped` or
+ * `stopping`, releasing them on a wake or once power is something else or unknown.
  */
 export function startBoatSandboxConnectionHold(): () => void {
   const unsubscribe = appAtomRegistry.subscribe(poweredSandboxesAtom, syncHeldSandboxConnections, {
@@ -244,4 +244,33 @@ export function wakeSandbox(environmentId: EnvironmentId): Promise<void> {
   });
   wakesInFlight.set(environmentId, wake);
   return wake;
+}
+
+/** Stops in flight, by sandbox environment, so every surface shows the same "Stopping…". */
+export const useSandboxStops = create<{ readonly stopping: ReadonlySet<EnvironmentId> }>(() => ({
+  stopping: new Set(),
+}));
+
+function setStopping(environmentId: EnvironmentId, stopping: boolean) {
+  useSandboxStops.setState(({ stopping: current }) => {
+    const next = new Set(current);
+    if (stopping) next.add(environmentId);
+    else next.delete(environmentId);
+    return { stopping: next };
+  });
+}
+
+/** Stops a powered sandbox through its controller. Resolves to the failure message, or null. */
+export async function stopSandbox(environmentId: EnvironmentId): Promise<string | null> {
+  const sandbox = readPoweredSandbox(environmentId);
+  if (sandbox === null) return m(msg("No connected server powers this sandbox."));
+  setStopping(environmentId, true);
+  const result = await runAtomCommand(appAtomRegistry, boatSandboxEnvironment.stop, {
+    environmentId: sandbox.controllerEnvironmentId,
+    input: { environmentId },
+  }).finally(() => setStopping(environmentId, false));
+  return result._tag === "Failure"
+    ? (thrownErrorMessage(squashAtomCommandFailure(result), m) ??
+        m(msg("The sandbox did not stop.")))
+    : null;
 }

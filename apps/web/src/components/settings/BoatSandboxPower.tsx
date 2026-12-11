@@ -1,15 +1,12 @@
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { BoatSandboxPower as Power, EnvironmentId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import { PowerIcon, PowerOffIcon } from "lucide-react";
 import { useGT } from "gt-react";
 
-import { m } from "../../i18n/messages";
-import { appAtomRegistry } from "../../rpc/atomRegistry";
 import {
-  boatSandboxEnvironment,
+  stopSandbox,
   usePoweredSandbox,
+  useSandboxStops,
   useSandboxWakes,
   wakeSandbox,
 } from "../../state/boatSandboxes";
@@ -29,8 +26,9 @@ export function useSandboxPower(environmentId: EnvironmentId) {
   const gt = useGT();
   const sandbox = usePoweredSandbox(environmentId);
   const waking = useSandboxWakes((state) => state.waking.has(environmentId));
+  const stopping = useSandboxStops((state) => state.stopping.has(environmentId));
   if (sandbox === null) return null;
-  const power: Power | "waking" = waking ? "waking" : sandbox.status.power;
+  const power: Power | "waking" = waking ? "waking" : stopping ? "stopping" : sandbox.status.power;
   const label = sandbox.status.label;
 
   const wake = () => {
@@ -43,15 +41,12 @@ export function useSandboxPower(environmentId: EnvironmentId) {
     });
   };
   const stop = async () => {
-    const result = await runAtomCommand(appAtomRegistry, boatSandboxEnvironment.stop, {
-      environmentId: sandbox.controllerEnvironmentId,
-      input: { environmentId },
-    });
-    if (result._tag === "Failure") {
+    const failure = await stopSandbox(environmentId);
+    if (failure !== null) {
       toastManager.add({
         type: "error",
         title: gt`${{ label }} did not stop`,
-        description: thrownErrorMessage(squashAtomCommandFailure(result), m) ?? undefined,
+        description: failure,
       });
     }
   };
