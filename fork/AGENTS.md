@@ -28,6 +28,7 @@ This file wins where the two conflict:
 - When an upstream file must change, make the smallest edit that works. Prefer adding a new file and a one-line hook over rewriting shared code.
 - Write the code to upstream's standard: strict types, its lint rules, focused tests for backend behavior. Fork code that fights upstream's conventions breaks on the next sync.
 - When a sync conflicts, keep upstream's version and reapply the fork's intent on top of it. Record a conflict in the devlog only when it changed how the fork works.
+- During a sync, check each fork feature against what upstream added. When upstream now covers one, in full or in part, name it in the sync report with how the two versions differ, and keep the fork's code in place until Bruno decides whether to drop it.
 
 ## Guardrails
 
