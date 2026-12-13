@@ -16,7 +16,8 @@ import { boatIdleStop } from "~/state/boatIdleStop";
 import { useQuietThreadShells } from "~/state/entities";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { type EnvironmentPresentation, useEnvironments } from "~/state/environments";
-import { formatClockTime, useSandboxPower } from "../settings/BoatSandboxPower";
+import { SandboxStopsIn, useSandboxPower } from "../settings/BoatSandboxPower";
+import { JoinedStatus } from "./JoinedStatus";
 import { EnvironmentRow } from "../settings/EnvironmentRow";
 import { ProjectsSettings } from "../settings/ProjectsSettings";
 import { ProviderSettingsPanel } from "../settings/ProviderSettingsPanel";
@@ -86,12 +87,10 @@ export function EnvironmentPage({
           },
         )}`;
   const stopsAt =
-    sandbox?.canStop && sandbox.sandbox.status.stopsAt !== null
-      ? gt`stops at ${{ time: formatClockTime(sandbox.sandbox.status.stopsAt) }}`
-      : null;
-  const status = [sandbox?.text ?? null, stopsAt, running]
-    .filter((item) => item !== null)
-    .join(" · ");
+    sandbox?.canStop && sandbox.sandbox.status.stopsAt !== null ? (
+      <SandboxStopsIn stopsAt={sandbox.sandbox.status.stopsAt} />
+    ) : null;
+  const status = <JoinedStatus parts={{ power: sandbox?.text ?? null, stops: stopsAt, running }} />;
 
   return (
     <SidebarInset

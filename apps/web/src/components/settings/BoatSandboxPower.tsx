@@ -10,15 +10,41 @@ import {
   useSandboxWakes,
   wakeSandbox,
 } from "../../state/boatSandboxes";
+import { useNowMinute } from "../../hooks/useNowMinute";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 
-export function formatClockTime(dateTime: DateTime.Utc) {
+function formatClockTime(dateTime: DateTime.Utc) {
   return new Date(DateTime.toEpochMillis(dateTime)).toLocaleTimeString([], {
     hour: "numeric",
     minute: "2-digit",
   });
+}
+
+/** "stops in 12 min", turning into the clock time while hovered. */
+export function SandboxStopsIn({ stopsAt }: { stopsAt: DateTime.Utc }) {
+  const gt = useGT();
+  const now = Date.parse(`${useNowMinute()}Z`);
+  const left = Math.max(0, Math.floor((DateTime.toEpochMillis(stopsAt) - now) / 60_000));
+  const hours = Math.floor(left / 60);
+  const minutes = left % 60;
+  const countdown =
+    left === 0
+      ? gt`stops in under a minute`
+      : hours === 0
+        ? gt`stops in ${{ minutes }} min`
+        : minutes === 0
+          ? gt`stops in ${{ hours }} h`
+          : gt`stops in ${{ hours }} h ${{ minutes }} min`;
+  return (
+    <span className="group/stops">
+      <span className="group-hover/stops:hidden">{countdown}</span>
+      <span className="hidden group-hover/stops:inline">
+        {gt`stops at ${{ time: formatClockTime(stopsAt) }}`}
+      </span>
+    </span>
+  );
 }
 
 /** Power state, label, and actions for a powered sandbox, or null for any other environment. */
