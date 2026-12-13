@@ -11754,7 +11754,6 @@
       }
     ]
   ],
-  "30644f949e6680d8": ["stops at ", ["time"]],
   "6ab423696be33960": "Unknown environment",
   "23f557ba38f38b9c": "This environment isn't saved on this device anymore.",
   "2401856ff4bd033a": "Environment sections",
@@ -15311,6 +15310,11 @@
   "3943d8479dc44551": "포그라운드 클라이언트가 없을 때 호스트 전원 상태를 확인합니다.",
   "d13f97c11d2f322b": "모두 재설정",
   "cc310b2ec0179edf": "백그라운드 활동 구성",
+  "d5d8235995c765d1": "stops in under a minute",
+  "663a8a35ecc939ef": ["stops in ", ["minutes"], " min"],
+  "c09fc5d9d5736050": ["stops in ", ["hours"], " h"],
+  "7e59ace2c202f72c": ["stops in ", ["hours"], " h ", ["minutes"], " min"],
+  "30644f949e6680d8": ["stops at ", ["time"]],
   "65c189e85c056c56": [["label"], " did not wake"],
   "27a07ac23bcfecc1": [["label"], " did not stop"],
   "0a839ec20c1432b9": "Waking…",
