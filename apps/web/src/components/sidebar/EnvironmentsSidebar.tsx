@@ -13,7 +13,7 @@ import {
   PowerOffIcon,
   Settings2Icon,
 } from "lucide-react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import { environmentCatalog } from "../../connection/catalog";
 import { useSetEnvironmentPinned } from "../../hooks/useEnvironmentPin";
@@ -32,8 +32,9 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { connectionPhaseDotClassName } from "../ConnectionStatusDot";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { useSavedEnvironmentActions } from "../environments/useSavedEnvironmentActions";
+import { JoinedStatus } from "../environments/JoinedStatus";
 import { AddEnvironmentDialog } from "../settings/AddEnvironmentDialog";
-import { formatClockTime, useSandboxPower } from "../settings/BoatSandboxPower";
+import { SandboxStopsIn, useSandboxPower } from "../settings/BoatSandboxPower";
 import { EnvironmentIconMenu } from "../settings/EnvironmentIconPicker";
 import { RenameEnvironmentDialog } from "../settings/RenameEnvironmentDialog";
 import { Button } from "../ui/button";
@@ -329,7 +330,7 @@ function EnvironmentSidebarRow({
 
   const workingText = working > 0 ? gt`${{ count: working }} working` : null;
   let dotClassName: string;
-  let statusParts: Array<string | null>;
+  let statusParts: Record<string, ReactNode>;
   if (sandbox !== null) {
     const { status } = sandbox.sandbox;
     const { power } = status;
@@ -341,24 +342,26 @@ function EnvironmentSidebarRow({
           : power === "stopped"
             ? "bg-muted-foreground/40"
             : "bg-warning";
-    statusParts = [
-      sandbox.text,
-      sandbox.canStop && status.stopsAt !== null
-        ? gt`stops at ${{ time: formatClockTime(status.stopsAt) }}`
-        : null,
-      workingText,
-    ];
+    statusParts = {
+      power: sandbox.text,
+      stops:
+        sandbox.canStop && status.stopsAt !== null ? (
+          <SandboxStopsIn stopsAt={status.stopsAt} />
+        ) : null,
+      working: workingText,
+    };
   } else if (!enabled) {
     dotClassName = "bg-muted-foreground/40";
-    statusParts = [gt`Switched off`];
+    statusParts = { power: gt`Switched off` };
   } else {
     dotClassName = connectionPhaseDotClassName(phase);
-    statusParts = [
-      primary && phase === "connected"
-        ? gt`This machine`
-        : connectionStatusText(environment.connection, messages),
-      workingText,
-    ];
+    statusParts = {
+      power:
+        primary && phase === "connected"
+          ? gt`This machine`
+          : connectionStatusText(environment.connection, messages),
+      working: workingText,
+    };
   }
   const canReconnect =
     sandbox === null &&
@@ -399,7 +402,7 @@ function EnvironmentSidebarRow({
           <div className={cn("min-w-0 flex-1", !enabled && "opacity-60")}>
             <p className="truncate text-sm">{environment.label}</p>
             <p className="truncate text-muted-foreground text-xs">
-              {statusParts.filter((part) => part !== null).join(" · ")}
+              <JoinedStatus parts={statusParts} />
             </p>
           </div>
         </Link>
