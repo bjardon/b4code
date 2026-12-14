@@ -10808,6 +10808,51 @@
   ],
   "159ddd0d146a0f22": "Bevakar: agenten vaknar när kontrollerna är klara, någon kommenterar eller grenen får konflikter. Klicka för att sluta.",
   "1cbc8b5db51b4c77": "Merga",
+  "830a69730b931b16": [["label"], " · Kept awake"],
+  "6bde87bc828b257e": [["label"], " · Sleeping soon"],
+  "33b2baf14ff0d6d7": [["label"], " · Running"],
+  "d3d7234a6ff50634": [["label"], " · ", ["status"]],
+  "10163682f0cbb893": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " thread running. Sleep timer resets while work runs."],
+        "other": [["count"], " threads running. Sleep timer resets while work runs."]
+      }
+    ]
+  ],
+  "4e6cf05100b4a0b8": ["Stops ", ["minutes"], " min after the last turn finishes"],
+  "d03701e774269be0": ["Sleeps in ", ["duration"], " (at ", ["time"], ") if idle"],
+  "55e7147cf9b60dea": ["Idle window: ", ["minutes"], " min"],
+  "234f494369eee209": "Booting sandbox and starting the server. Usually ready in about a minute.",
+  "d6a50d184d1aebf8": "Saving state and stopping the sandbox.",
+  "bd79d501020ce3aa": "The sandbox failed on its last action. Click Wake to retry.",
+  "a0d151baeb16b798": "Switched off to save runtime. Click Wake or send a message to resume it.",
+  "6fb7356df48ef08a": "Open environment",
+  "4667128de6c96281": "Sandbox",
+  "a4a4ed2bd2b312df": ["Sandbox: ", ["status"]],
+  "75e89820a3f86e7a": "Sandbox",
+  "e3fcd929eb8ea654": ["Stop ", ["label"]],
+  "4c894c44f0d0a97b": ["Stop ", ["label"], ". Work running there ends."],
+  "6a80d673b6819ae7": "Wake",
+  "1556a28666715702": "Sleeps: kept awake while work runs",
+  "a8798f3699e6cdec": ["Sleeps in ", ["duration"]],
+  "ed562b25e9804c46": "Sleeps",
+  "697fbb827e427404": "Kept awake",
+  "92ed680de342e355": [["minutes"], " min idle"],
+  "0325345a208bc875": "Active",
+  "05eb1cc929bfc1c1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " thread is working on ", ["label"], ". Stopping ends it."],
+        "other": [["count"], " threads are working on ", ["label"], ". Stopping ends them."]
+      }
+    ]
+  ],
+  "1a4a04e1fa79c2e2": "Stop anyway",
   "9f6da3c4955bdd3a": "Inte påbörjad",
   "8e87a705b94895b2": "Pågår",
   "923f23c203c37117": "Uppgifter",
@@ -11364,7 +11409,6 @@
   "8f8642c009bcb299": [["environment"], " is switched off"],
   "1061bd3c57e0c5c0": "Messages you send now go out once it's up, in about a minute.",
   "60ac48a4ac8f4e81": "Send a message to wake it, or wake it now.",
-  "6a80d673b6819ae7": "Wake",
   "79f4f5308329d5ec": "Den tidigare begäran kan ha startat. Öppna dess tråd och kontrollera innan du skickar igen.",
   "4cc80e7eebc431d7": ["Kunde inte starta ", ["model"]],
   "0c2408352fbf45df": "Det gick inte att skicka meddelandet.",
@@ -11455,6 +11499,7 @@
   "89b47ad6c14843e3": "Servrar",
   "bc3eb65b3b8e1dd9": "Härkomst",
   "ae019410a77801db": "Agentuppgifter",
+  "8f1652d8baffe2aa": "Sandbox",
   "8adb8d5bf0dd8021": "Datorns belastning",
   "65ffeb57c792abf4": "Härkomst och sidochattar",
   "be81ceabbb653b72": ["Redigerar ", ["label"]],
@@ -12400,6 +12445,30 @@
   "b51b954619df3afe": ["Reconnect ", ["label"], " to change its settings."],
   "756cbd11aa92383b": ["Wake ", ["label"]],
   "b80b9f86f2172c46": "Alla projekt",
+  "49f0610b6d26a5db": "Nothing running.",
+  "f3acf51654c92f0e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " thread running."],
+        "other": [["count"], " threads running."]
+      }
+    ]
+  ],
+  "52c37cb8a90cc443": "The sandbox failed on its last action.",
+  "a6dab683a84877e7": "Switched off to save runtime. Wake it or send a message to resume.",
+  "78728bec01c806ec": [
+    "Kept awake while work runs. Stops ",
+    ["minutes"],
+    " min after the last turn finishes."
+  ],
+  "bc56a45c8b6d49db": "Kept awake while work runs.",
+  "44f586c27fedd055": ["At ", ["time"], " if idle."],
+  "18c33c4ec6561a39": "Stops automatically once idle.",
+  "e0e58e01e0c9bf3b": "Status",
+  "34230c22f7436a7e": "Stop",
+  "2b7acc6c49399bd4": "Wake",
   "3d799f1cb8173d21": [["minutes"], " min"],
   "51f19b7c1cf2c8ac": "Stop after idle",
   "6564064abdc79fb9": "Stops itself after this long with no running turn.",
@@ -16144,8 +16213,6 @@
   "a52940b9f7d09d38": "Sandbox starting…",
   "4ba9ace9d2be82d8": "Sandbox failed",
   "c602c096a9c958c3": "Sandbox off",
-  "e3fcd929eb8ea654": ["Stop ", ["label"]],
-  "4c894c44f0d0a97b": ["Stop ", ["label"], ". Work running there ends."],
   "f9808ed6776e5b04": "Statiskt prefix",
   "902116e86a4329e5": "Semantiskt prefix",
   "696d4f99ef8a6902": "Anpassade instruktioner",
@@ -21622,6 +21689,14 @@
   "6e3ed65e6d847101": "Ingen tillgänglig dator, eller en annan åtgärdsändring håller på att sparas.",
   "6122526b8479a6bd": "Åtgärderna sparades inte",
   "27eaed50af3b806b": "Den här anslutningen kan inte ändra miljöinställningar.",
+  "5c97e612ef7144b0": "Running",
+  "08b85de89dc0003c": "Failed",
+  "371a0a45e9970d09": "Off",
+  "85124ff946ad74e3": "< 1 min",
+  "b6ea58668f6f63ae": [["hours"], " h"],
+  "2730d2a5a27d5497": [["hours"], " h ", ["minutes"], " m"],
+  "b2d0e2bf9adf6bad": "under a minute",
+  "f4685ba5586eedd2": [["hours"], " h ", ["minutes"], " min"],
   "88e95224b094fc59": [
     "Modellen är inte tillgänglig på ",
     ["environment"],
@@ -21658,17 +21733,6 @@
   "45fdbb8441eed2ab": ["Stop ", ["environment"]],
   "d7d74ac6a9f96f6a": "Stoppa",
   "73d28359cd450c43": "Rename…",
-  "05eb1cc929bfc1c1": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " thread is working on ", ["label"], ". Stopping ends it."],
-        "other": [["count"], " threads are working on ", ["label"], ". Stopping ends them."]
-      }
-    ]
-  ],
-  "1a4a04e1fa79c2e2": "Stop anyway",
   "18600b36873c0a35": "T3 Code start",
   "aba2fe3ecdb4e1ed": [
     [
