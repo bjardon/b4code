@@ -5,7 +5,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { AsyncResult } from "effect/reactivity";
 import { part, plural, useGT, useMessages } from "gt-react";
-import { ChevronLeftIcon } from "lucide-react";
+import { ChevronLeftIcon, PowerIcon, PowerOffIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import { isElectron } from "~/env";
@@ -17,6 +17,7 @@ import { useQuietThreadShells } from "~/state/entities";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { type EnvironmentPresentation, useEnvironments } from "~/state/environments";
 import { SandboxStopsIn, useSandboxPower } from "../settings/BoatSandboxPower";
+import { useSandboxStatus } from "../settings/useSandboxStatus";
 import { JoinedStatus } from "./JoinedStatus";
 import { EnvironmentRow } from "../settings/EnvironmentRow";
 import { ProjectsSettings } from "../settings/ProjectsSettings";
@@ -198,6 +199,7 @@ function EnvironmentOverview({ environment }: { environment: EnvironmentPresenta
       </SettingsSection>
       {sandbox !== null ? (
         <SettingsSection title={gt`Sandbox`}>
+          <SandboxStatusRows environmentId={environment.environmentId} />
           <IdleStopRow
             environmentId={environment.environmentId}
             connected={environment.connection.phase === "connected"}
@@ -283,6 +285,192 @@ function EnvironmentSettingsTab({
 }
 
 const IDLE_STOP_CHOICES = [10, 20, 30, 45, 60, 90, 120];
+
+/** Sandbox power status, Wake/Stop control, and sleep countdown bar for the Overview tab. */
+function SandboxStatusRows({ environmentId }: { environmentId: EnvironmentId }) {
+  const gt = useGT();
+  const status = useSandboxStatus(environmentId);
+  const [confirmingStop, setConfirmingStop] = useState(false);
+
+  if (status === null) return null;
+
+  const {
+    power,
+    label,
+    serverAnswering,
+    error,
+    working,
+    idleMinutes,
+    stopsAt,
+    dotClassName,
+    statusText,
+    statusTone,
+    stopClockTime,
+    sleepFill,
+    sleepTone,
+    countdownShort,
+    canWake,
+    canStop,
+    wake,
+    stop,
+  } = status;
+
+  const showStopConfirm = confirmingStop && canStop && working > 0;
+
+  const statusDescription =
+    power === "running" && serverAnswering
+      ? working === 0
+        ? gt`Nothing running.`
+        : gt`${plural(
+            { count: working },
+            {
+              one: part`${{ count: working }} thread running.`,
+              other: part`${{ count: working }} threads running.`,
+            },
+          )}`
+      : power === "waking" || power === "starting" || (power === "running" && !serverAnswering)
+        ? gt`Booting sandbox and starting the server. Usually ready in about a minute.`
+        : power === "stopping"
+          ? gt`Saving state and stopping the sandbox.`
+          : power === "failed"
+            ? (error ?? gt`The sandbox failed on its last action.`)
+            : gt`Switched off to save runtime. Wake it or send a message to resume.`;
+
+  const sleepDescription =
+    working > 0
+      ? idleMinutes !== null
+        ? gt`Kept awake while work runs. Stops ${{ minutes: idleMinutes }} min after the last turn finishes.`
+        : gt`Kept awake while work runs.`
+      : stopClockTime !== null
+        ? gt`At ${{ time: stopClockTime }} if idle.`
+        : gt`Stops automatically once idle.`;
+
+  const handleStopClick = () => {
+    if (working > 0) {
+      setConfirmingStop((open) => !open);
+      return;
+    }
+    void stop();
+  };
+
+  const handleConfirmStop = () => {
+    setConfirmingStop(false);
+    void stop();
+  };
+
+  return (
+    <>
+      <div className="px-3 py-3 sm:px-4">
+        <div className="flex items-center gap-3">
+          <div className="min-w-0 flex-1 space-y-1">
+            <h3 className="truncate font-medium text-foreground text-sm">
+              {gt({ context: "sandbox overview row title" })`Status`}
+            </h3>
+            <p className="truncate text-muted-foreground text-xs">{statusDescription}</p>
+          </div>
+          <div className="flex shrink-0 items-center gap-2.5">
+            <span
+              className={cn(
+                "inline-flex items-center gap-1.5 text-xs font-medium whitespace-nowrap",
+                statusTone === "error"
+                  ? "text-error-foreground"
+                  : statusTone === "warning"
+                    ? "text-warning-foreground"
+                    : statusTone === "muted"
+                      ? "text-muted-foreground"
+                      : "text-foreground/85",
+              )}
+            >
+              <span aria-hidden className={cn("size-2 shrink-0 rounded-full", dotClassName)} />
+              {statusText}
+            </span>
+            {canStop ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                aria-expanded={working > 0 ? showStopConfirm : undefined}
+                onClick={handleStopClick}
+              >
+                <PowerOffIcon />
+                {gt({ context: "verb, stop a running sandbox" })`Stop`}
+              </Button>
+            ) : null}
+            {canWake ? (
+              <Button type="button" size="sm" variant="outline" onClick={wake}>
+                <PowerIcon />
+                {gt({ context: "verb, wake a stopped sandbox" })`Wake`}
+              </Button>
+            ) : null}
+          </div>
+        </div>
+        {showStopConfirm ? (
+          <div className="mt-3 rounded-lg border border-border/70 bg-background/80 p-2.5 text-xs">
+            <p className="text-foreground/90">
+              {gt`${plural(
+                { count: working },
+                {
+                  one: part`${{ count: working }} thread is working on ${{ label }}. Stopping ends it.`,
+                  other: part`${{ count: working }} threads are working on ${{ label }}. Stopping ends them.`,
+                },
+              )}`}
+            </p>
+            <div className="mt-2 flex gap-1.5">
+              <Button size="xs" variant="destructive" onClick={handleConfirmStop}>
+                {gt`Stop anyway`}
+              </Button>
+              <Button size="xs" variant="ghost" onClick={() => setConfirmingStop(false)}>
+                {gt`Cancel`}
+              </Button>
+            </div>
+          </div>
+        ) : null}
+      </div>
+
+      {stopsAt !== null && sleepFill !== null && countdownShort !== null ? (
+        <PageRow
+          title={gt({ context: "sandbox sleep countdown row label" })`Sleeps`}
+          description={sleepDescription}
+          action={
+            <div className="flex shrink-0 items-center gap-3">
+              <span className="relative h-[3px] w-24 rounded-full bg-muted-foreground/30 sm:w-32 dark:bg-muted-foreground/20">
+                {sleepFill > 0 ? (
+                  <span
+                    className={cn(
+                      "absolute inset-y-0 left-0 rounded-full",
+                      sleepTone === "error"
+                        ? "bg-error"
+                        : sleepTone === "warning"
+                          ? "bg-warning"
+                          : sleepTone === "success"
+                            ? "bg-success"
+                            : "bg-muted-foreground",
+                    )}
+                    style={{ width: `max(${sleepFill}%, 6px)` }}
+                  />
+                ) : null}
+              </span>
+              <span
+                className={cn(
+                  "text-end text-xs font-medium whitespace-nowrap tabular-nums",
+                  sleepTone === "error"
+                    ? "text-error-foreground"
+                    : sleepTone === "warning"
+                      ? "text-warning-foreground"
+                      : sleepTone === "success"
+                        ? "text-success-foreground"
+                        : "text-foreground/85",
+                )}
+              >
+                {working > 0 ? gt`Kept awake` : countdownShort}
+              </span>
+            </div>
+          }
+        />
+      ) : null}
+    </>
+  );
+}
 
 /** The sandbox's own server keeps this window, so it is read and changed there while it runs. */
 function IdleStopRow({

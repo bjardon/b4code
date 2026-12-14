@@ -70,6 +70,7 @@ import { PreviousWorktreeItemContent } from "./PreviousWorktreeItemContent";
 import { WorktreeRepositoriesControl } from "./WorktreeRepositoriesControl";
 import { useWorktreeBaseBranch } from "../worktreeRepositoryChoiceStore";
 import { ThreadDetailsControl } from "./chat/ThreadDetailsControl";
+import { SandboxStatusDot } from "./chat/ThreadDetailsSandbox";
 import {
   THREAD_DETAILS_PANEL_ICON_CLASS,
   THREAD_DETAILS_PANEL_LOCKED_ROW_CLASS,
@@ -336,14 +337,19 @@ const RunContextSelector = memo(function RunContextSelector({
           aria-hidden="true"
         />
       ) : (
-        <EnvironmentMachineIcon
-          environmentId={activeEnvironment?.environmentId}
-          kind={activeEnvironment?.machine ?? "server"}
-          // Wide machine glyphs need a little more box to match the square row icons.
-          className={
-            isPanel ? cn(THREAD_DETAILS_PANEL_ICON_CLASS, "-mx-px size-4.5") : "size-3 shrink-0"
-          }
-        />
+        <>
+          <EnvironmentMachineIcon
+            environmentId={activeEnvironment?.environmentId}
+            kind={activeEnvironment?.machine ?? "server"}
+            // Wide machine glyphs need a little more box to match the square row icons.
+            className={
+              isPanel ? cn(THREAD_DETAILS_PANEL_ICON_CLASS, "-mx-px size-4.5") : "size-3 shrink-0"
+            }
+          />
+          {isPanel && activeEnvironment ? (
+            <SandboxStatusDot environmentId={activeEnvironment.environmentId} />
+          ) : null}
+        </>
       )}
       {badgeWorkspaceMode ? (
         <WorkspaceIcon
