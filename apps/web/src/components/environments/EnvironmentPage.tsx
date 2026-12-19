@@ -43,6 +43,7 @@ import {
 } from "../WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { ENVIRONMENT_TABS, type EnvironmentTab } from "./environmentTabs";
+import { EnvironmentMachineLoadSection } from "./EnvironmentMachineLoadSection";
 import { useSavedEnvironmentActions } from "./useSavedEnvironmentActions";
 
 /** One environment in the main pane: its status, and Settings' panels fixed to it. */
@@ -207,6 +208,7 @@ function EnvironmentOverview({ environment }: { environment: EnvironmentPresenta
           />
         </SettingsSection>
       ) : null}
+      <EnvironmentMachineLoadSection environmentId={environment.environmentId} />
       {actions.dialog}
     </SettingsPageContainer>
   );
