@@ -1,11 +1,13 @@
 import {
   BoatSandboxError,
+  type BoatExtendSleepResult,
   type BoatSandboxListResult,
   type BoatSandboxStatus,
   type EnvironmentId,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -22,10 +24,14 @@ import {
   type BoatApiSandbox,
   makeBoatApi,
   sandboxError,
+  sandboxLastActiveAt,
   sandboxPower,
+  sandboxStoppedAt,
   sandboxStopsAt,
 } from "./BoatApi.ts";
 import {
+  BOAT_DEADLINE_MARGIN_MS,
+  BOAT_MAX_DEADLINE_SECONDS,
   type BoatManagedSandbox,
   idleStopMinutes,
   readBoatConfig,
@@ -62,6 +68,12 @@ export class BoatSandboxes extends Context.Service<
     /** The idle window of the sandbox this server runs on, or null when it is not one. */
     readonly idleStop: Effect.Effect<number | null, BoatSandboxError>;
     readonly setIdleStop: (minutes: number) => Effect.Effect<number, BoatSandboxError>;
+    /** Epoch ms until which `extendSleep` keeps this sandbox from stopping on idle. */
+    readonly extendedStopAt: Effect.Effect<number>;
+    /** Adds `minutes` to this sandbox's current sleep deadline (clamped at boat's 2h max). */
+    readonly extendSleep: (
+      minutes: number,
+    ) => Effect.Effect<BoatExtendSleepResult, BoatSandboxError>;
   }
 >()("t3/boat/BoatSandboxes") {}
 
@@ -80,6 +92,7 @@ const make = Effect.gen(function* () {
     ReadonlyMap<string, Deferred.Deferred<BoatSandboxStatus, BoatSandboxError>>
   >(new Map());
   const answeredAt = yield* Ref.make<ReadonlyMap<string, number>>(new Map());
+  const extendedStopAtMs = yield* Ref.make(0);
 
   const provided = <A, E>(
     effect: Effect.Effect<
@@ -145,6 +158,8 @@ const make = Effect.gen(function* () {
     power: sandboxPower(remote),
     serverAnswering,
     stopsAt: sandboxStopsAt(remote),
+    stoppedAt: sandboxStoppedAt(remote),
+    lastActiveAt: sandboxLastActiveAt(remote),
     error: sandboxError(remote),
   });
 
@@ -291,6 +306,36 @@ const make = Effect.gen(function* () {
     ),
     setIdleStop: Effect.fn("BoatSandboxes.setIdleStop")(function* (minutes) {
       return yield* provided(writeIdleStopMinutes(minutes));
+    }),
+    extendedStopAt: Ref.get(extendedStopAtMs),
+    extendSleep: Effect.fn("BoatSandboxes.extendSleep")(function* (minutes) {
+      const config = yield* loadConfig;
+      if (Option.isNone(config) || config.value.self === undefined) {
+        return yield* new BoatSandboxError({
+          message: "This server does not run on a boat sandbox that stops itself.",
+        });
+      }
+      const self = config.value.self;
+      const api = yield* provided(makeBoatApi(config.value));
+      const remote = yield* api.get(self.id);
+      const now = yield* Clock.currentTimeMillis;
+      const remoteStopsAt = sandboxStopsAt(remote);
+      const remoteStopMs =
+        remoteStopsAt !== null
+          ? DateTime.toEpochMillis(remoteStopsAt) - BOAT_DEADLINE_MARGIN_MS
+          : now;
+      const heldStopMs = yield* Ref.get(extendedStopAtMs);
+      const baseStopMs = Math.max(now, remoteStopMs, heldStopMs);
+      const maxStopMs = now + BOAT_MAX_DEADLINE_SECONDS * 1000 - BOAT_DEADLINE_MARGIN_MS;
+      const nextStopMs = Math.min(maxStopMs, baseStopMs + minutes * 60_000);
+      const deadlineMs = nextStopMs + BOAT_DEADLINE_MARGIN_MS;
+      const ttlSeconds = Math.min(
+        Math.max(60, Math.ceil((deadlineMs - now) / 1000)),
+        BOAT_MAX_DEADLINE_SECONDS,
+      );
+      yield* api.extend(self.id, ttlSeconds);
+      yield* Ref.set(extendedStopAtMs, nextStopMs);
+      return { stopsAt: DateTime.makeUnsafe(deadlineMs) };
     }),
   });
 });

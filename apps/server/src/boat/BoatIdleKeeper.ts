@@ -10,12 +10,13 @@ import * as Schedule from "effect/Schedule";
 import * as ServerConfig from "../config.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import { makeBoatApi } from "./BoatApi.ts";
-import { idleStopMinutes, readBoatConfig } from "./BoatConfig.ts";
-
-/** Boat's deadline trails the idle stop, so this server's exact stop comes first. */
-const DEADLINE_MARGIN_MS = 2 * 60_000;
-/** boat's trial allows at most 2 hours. */
-const MAX_DEADLINE_SECONDS = 2 * 60 * 60;
+import {
+  BOAT_DEADLINE_MARGIN_MS,
+  BOAT_MAX_DEADLINE_SECONDS,
+  idleStopMinutes,
+  readBoatConfig,
+} from "./BoatConfig.ts";
+import * as BoatSandboxes from "./BoatSandboxes.ts";
 
 /**
  * Work that should keep the sandbox up. A run waiting on the user does not:
@@ -50,6 +51,7 @@ export function shellKeepsSandboxBusy(
 export const layer = Layer.effectDiscard(
   Effect.gen(function* () {
     const threads = yield* ThreadManagement.ThreadManagementService;
+    const sandboxes = yield* BoatSandboxes.BoatSandboxes;
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const { baseDir } = yield* ServerConfig.ServerConfig;
@@ -85,11 +87,16 @@ export const layer = Layer.effectDiscard(
       const now = yield* Clock.currentTimeMillis;
       lastActiveAt = (yield* busy) ? now : Math.max(lastActiveAt, yield* heldSince);
       const idleMs = idleStopMinutes(self) * 60_000;
-      if (now - lastActiveAt < idleMs) {
-        const deadline = lastActiveAt + idleMs + DEADLINE_MARGIN_MS;
+      const extendedStopAt = yield* sandboxes.extendedStopAt;
+      const stopAt = Math.max(lastActiveAt + idleMs, extendedStopAt);
+      if (now < stopAt) {
+        const deadline = Math.min(
+          stopAt + BOAT_DEADLINE_MARGIN_MS,
+          now + BOAT_MAX_DEADLINE_SECONDS * 1000,
+        );
         if (deadline !== deadlineSetFor) {
           const seconds = Math.ceil((deadline - now) / 1000);
-          yield* api.extend(self.id, Math.min(seconds, MAX_DEADLINE_SECONDS));
+          yield* api.extend(self.id, Math.min(seconds, BOAT_MAX_DEADLINE_SECONDS));
           deadlineSetFor = deadline;
         }
         return;

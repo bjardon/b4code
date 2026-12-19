@@ -94,6 +94,7 @@ const RPC_AGGREGATES = {
   [BOAT_SANDBOX_WS_METHODS.setupProject]: "boatSandboxes",
   [BOAT_SANDBOX_WS_METHODS.idleStop]: "boatSandboxes",
   [BOAT_SANDBOX_WS_METHODS.setIdleStop]: "boatSandboxes",
+  [BOAT_SANDBOX_WS_METHODS.extendSleep]: "boatSandboxes",
   [WS_METHODS.serverGetSettings]: "server",
   [WS_METHODS.threadHandoffOptions]: "threadHandoff",
   [WS_METHODS.threadHandoffStart]: "threadHandoff",
