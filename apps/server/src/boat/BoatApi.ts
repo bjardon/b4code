@@ -15,9 +15,17 @@ export const BoatApiSandbox = Schema.Struct({
   id: Schema.String,
   state: Schema.String,
   archiveAfter: Schema.optional(Schema.NullOr(Schema.String)),
+  stoppedAt: Schema.optional(Schema.NullOr(Schema.String)),
+  updatedAt: Schema.optional(Schema.NullOr(Schema.String)),
+  ttlSeconds: Schema.optional(Schema.NullOr(Schema.Number)),
   error: Schema.optional(Schema.NullOr(Schema.Unknown)),
   stop: Schema.optional(
-    Schema.NullOr(Schema.Struct({ status: Schema.optional(Schema.NullOr(Schema.String)) })),
+    Schema.NullOr(
+      Schema.Struct({
+        status: Schema.optional(Schema.NullOr(Schema.String)),
+        endedAt: Schema.optional(Schema.NullOr(Schema.String)),
+      }),
+    ),
   ),
 });
 export type BoatApiSandbox = typeof BoatApiSandbox.Type;
@@ -58,6 +66,26 @@ export function sandboxPower(sandbox: BoatApiSandbox): BoatSandboxPower {
 export function sandboxStopsAt(sandbox: BoatApiSandbox): DateTime.Utc | null {
   if (sandboxPower(sandbox) !== "running" || !sandbox.archiveAfter) return null;
   return Option.getOrNull(DateTime.make(sandbox.archiveAfter));
+}
+
+export function sandboxStoppedAt(sandbox: BoatApiSandbox): DateTime.Utc | null {
+  const raw = sandbox.stoppedAt ?? sandbox.stop?.endedAt ?? null;
+  if (!raw) return null;
+  return Option.getOrNull(DateTime.make(raw));
+}
+
+/**
+ * While running, `archiveAfter - ttlSeconds` marks when boat's deadline was last
+ * reset (boot, work, or extend), falling back to `updatedAt`. Stopped sandboxes
+ * leave this null so clients prefer real thread activity over the stop timestamp.
+ */
+export function sandboxLastActiveAt(sandbox: BoatApiSandbox): DateTime.Utc | null {
+  if (sandboxPower(sandbox) !== "running") return null;
+  const stopsAt = sandboxStopsAt(sandbox);
+  if (stopsAt !== null && typeof sandbox.ttlSeconds === "number" && sandbox.ttlSeconds > 0) {
+    return DateTime.makeUnsafe(DateTime.toEpochMillis(stopsAt) - sandbox.ttlSeconds * 1000);
+  }
+  return sandbox.updatedAt ? Option.getOrNull(DateTime.make(sandbox.updatedAt)) : null;
 }
 
 export function sandboxError(sandbox: BoatApiSandbox): string | null {

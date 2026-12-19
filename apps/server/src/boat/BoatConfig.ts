@@ -30,6 +30,11 @@ export type BoatSelfSandbox = typeof BoatSelfSandbox.Type;
 
 const DEFAULT_IDLE_STOP_MINUTES = 20;
 
+/** Boat's deadline trails the idle stop, so this server's exact stop comes first. */
+export const BOAT_DEADLINE_MARGIN_MS = 2 * 60_000;
+/** boat's trial allows at most 2 hours. */
+export const BOAT_MAX_DEADLINE_SECONDS = 2 * 60 * 60;
+
 export const idleStopMinutes = (self: BoatSelfSandbox) =>
   self.idleStopMinutes ?? DEFAULT_IDLE_STOP_MINUTES;
 

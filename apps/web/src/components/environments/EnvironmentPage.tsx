@@ -5,7 +5,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { AsyncResult } from "effect/reactivity";
 import { part, plural, useGT, useMessages } from "gt-react";
-import { ChevronLeftIcon, PowerIcon, PowerOffIcon } from "lucide-react";
+import { ChevronLeftIcon, PlusIcon, PowerIcon, PowerOffIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import { isElectron } from "~/env";
@@ -34,6 +34,7 @@ import { WorktreesSettingsPanel } from "../settings/WorktreesSettings";
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { SidebarInset } from "../ui/sidebar";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import {
   WorkspaceBreadcrumb,
   WorkspaceBreadcrumbItem,
@@ -309,10 +310,19 @@ function SandboxStatusRows({ environmentId }: { environmentId: EnvironmentId }) 
     sleepFill,
     sleepTone,
     countdownShort,
+    lastActiveClock,
+    lastActiveRelative,
+    stoppedAtClock,
+    stoppedAtRelative,
     canWake,
     canStop,
+    canExtend,
+    extending,
+    atMaxSleep,
+    extendMinutes,
     wake,
     stop,
+    extend,
   } = status;
 
   const showStopConfirm = confirmingStop && canStop && working > 0;
@@ -464,7 +474,61 @@ function SandboxStatusRows({ environmentId }: { environmentId: EnvironmentId }) 
               >
                 {working > 0 ? gt`Kept awake` : countdownShort}
               </span>
+              {canExtend ? (
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="outline"
+                        disabled={extending || atMaxSleep}
+                        onClick={() => void extend()}
+                      />
+                    }
+                  >
+                    {extending ? null : <PlusIcon />}
+                    {extending ? gt`Extending…` : gt`${{ minutes: extendMinutes }} min`}
+                  </TooltipTrigger>
+                  <TooltipPopup side="top">
+                    {atMaxSleep
+                      ? gt`Already at the 2-hour limit`
+                      : gt`Push sleep time back by ${{ minutes: extendMinutes }} min`}
+                  </TooltipPopup>
+                </Tooltip>
+              ) : null}
             </div>
+          }
+        />
+      ) : null}
+
+      {working > 0 || lastActiveClock !== null ? (
+        <PageRow
+          title={gt({ context: "sandbox overview row title" })`Last active`}
+          description={working > 0 ? gt`Active now.` : lastActiveClock}
+          action={
+            <span
+              className={cn(
+                "shrink-0 text-xs font-medium whitespace-nowrap tabular-nums",
+                working > 0 ? "text-success-foreground" : "text-muted-foreground",
+              )}
+            >
+              {working > 0
+                ? gt({ context: "sandbox activity state" })`Now`
+                : (lastActiveRelative ?? lastActiveClock)}
+            </span>
+          }
+        />
+      ) : null}
+
+      {power !== "running" && stoppedAtClock !== null ? (
+        <PageRow
+          title={gt({ context: "sandbox overview row title" })`Turned off`}
+          description={stoppedAtClock}
+          action={
+            <span className="shrink-0 text-xs font-medium text-muted-foreground whitespace-nowrap tabular-nums">
+              {stoppedAtRelative ?? stoppedAtClock}
+            </span>
           }
         />
       ) : null}

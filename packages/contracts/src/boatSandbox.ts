@@ -26,6 +26,10 @@ export const BoatSandboxStatus = Schema.Struct({
   serverAnswering: Schema.Boolean,
   /** When boat stops it on its own, or null with auto-stop off or while stopped. */
   stopsAt: Schema.NullOr(Schema.DateTimeUtc),
+  /** When the sandbox last turned off, from boat.dev, or null if never stopped. */
+  stoppedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
+  /** Last activity time reported by boat.dev while running, or null when unavailable. */
+  lastActiveAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   /** boat's reason when `power` is `failed`. */
   error: Schema.NullOr(Schema.String),
 });
@@ -82,6 +86,21 @@ export type BoatIdleStopMinutes = typeof BoatIdleStopMinutes.Type;
 export const BoatIdleStopInput = Schema.Struct({ minutes: BoatIdleStopMinutes });
 export type BoatIdleStopInput = typeof BoatIdleStopInput.Type;
 
+/** Minutes to add to the sandbox's sleep deadline in one extend action (clamped at boat's 2h max). */
+export const BoatExtendSleepMinutes = Schema.Int.check(
+  Schema.isBetween({ minimum: 1, maximum: 120 }),
+);
+export type BoatExtendSleepMinutes = typeof BoatExtendSleepMinutes.Type;
+
+export const BoatExtendSleepInput = Schema.Struct({ minutes: BoatExtendSleepMinutes });
+export type BoatExtendSleepInput = typeof BoatExtendSleepInput.Type;
+
+export const BoatExtendSleepResult = Schema.Struct({
+  /** New boat auto-stop deadline after extending. */
+  stopsAt: Schema.DateTimeUtc,
+});
+export type BoatExtendSleepResult = typeof BoatExtendSleepResult.Type;
+
 export class BoatSandboxError extends Schema.TaggedError<BoatSandboxError>()("BoatSandboxError", {
   message: Schema.String,
 }) {}
@@ -94,6 +113,7 @@ export const BOAT_SANDBOX_WS_METHODS = {
   setupProject: "boatSandboxes.setupProject",
   idleStop: "boatSandboxes.idleStop",
   setIdleStop: "boatSandboxes.setIdleStop",
+  extendSleep: "boatSandboxes.extendSleep",
 } as const;
 
 const error = Schema.Union([BoatSandboxError, EnvironmentAuthorizationError]);
@@ -135,6 +155,12 @@ export const BoatSandboxRpcs = [
   Rpc.make(BOAT_SANDBOX_WS_METHODS.setIdleStop, {
     payload: BoatIdleStopInput,
     success: BoatIdleStopMinutes,
+    error,
+  }),
+  /** Asked of the sandbox's own server; pushes both its idle keeper and boat's deadline forward. */
+  Rpc.make(BOAT_SANDBOX_WS_METHODS.extendSleep, {
+    payload: BoatExtendSleepInput,
+    success: BoatExtendSleepResult,
     error,
   }),
 ] as const;

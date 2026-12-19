@@ -3778,6 +3778,11 @@ export const layerWsRpc = (
             onNone: () => boatUnavailable,
             onSome: (service) => service.setIdleStop(minutes),
           }),
+        [BOAT_SANDBOX_WS_METHODS.extendSleep]: ({ minutes }) =>
+          Option.match(boatSandboxes, {
+            onNone: () => boatUnavailable,
+            onSome: (service) => service.extendSleep(minutes),
+          }),
         [WS_METHODS.serverListTextGeneratorModels]: (input) => textGenerators.listModels(input),
         [WS_METHODS.serverPrepareTriage]: (input) => triage.prepare(input),
         [WS_METHODS.serverSignalProcess]: (input) => processDiagnostics.signal(input),

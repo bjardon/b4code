@@ -120,6 +120,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [BOAT_SANDBOX_WS_METHODS.moveThread]: AuthOrchestrationOperateScope,
   [BOAT_SANDBOX_WS_METHODS.setupProject]: AuthOrchestrationOperateScope,
   [BOAT_SANDBOX_WS_METHODS.setIdleStop]: AuthSettingsWriteScope,
+  [BOAT_SANDBOX_WS_METHODS.extendSleep]: AuthEnvironmentMaintainScope,
 } as const;
 export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 
