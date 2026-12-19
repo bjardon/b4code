@@ -1,7 +1,7 @@
 import type { EnvironmentId } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
 import { part, plural, useGT } from "gt-react";
-import { PowerIcon, PowerOffIcon } from "lucide-react";
+import { PlusIcon, PowerIcon, PowerOffIcon } from "lucide-react";
 import { useState } from "react";
 
 import { cn } from "../../lib/utils";
@@ -25,7 +25,7 @@ export function SandboxStatusDot({ environmentId }: { readonly environmentId: En
   );
 }
 
-/** Power state, sleep countdown, and wake/stop controls for a boat.dev sandbox environment. */
+/** Power state, sleep countdown, and wake/stop/extend controls for a boat.dev sandbox. */
 export function ThreadDetailsSandbox({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const gt = useGT();
   const status = useSandboxStatus(environmentId);
@@ -50,10 +50,17 @@ export function ThreadDetailsSandbox({ environmentId }: { readonly environmentId
     sleepTone,
     countdownShort,
     countdownLong,
+    lastActiveClock,
+    stoppedAtClock,
     canWake,
     canStop,
+    canExtend,
+    extending,
+    atMaxSleep,
+    extendMinutes,
     wake,
     stop,
+    extend,
   } = status;
 
   const showStopConfirm = confirmingStop && canStop && working > 0;
@@ -126,9 +133,21 @@ export function ThreadDetailsSandbox({ environmentId }: { readonly environmentId
           {error ?? gt`The sandbox failed on its last action. Click Wake to retry.`}
         </span>
       ) : (
-        <span className="text-muted-foreground">
-          {gt`Switched off to save runtime. Click Wake or send a message to resume it.`}
-        </span>
+        <>
+          <span className="text-muted-foreground">
+            {gt`Switched off to save runtime. Click Wake or send a message to resume it.`}
+          </span>
+          {lastActiveClock !== null ? (
+            <span className="text-muted-foreground">
+              {gt`Last active: ${{ time: lastActiveClock }}`}
+            </span>
+          ) : null}
+          {stoppedAtClock !== null ? (
+            <span className="text-muted-foreground">
+              {gt`Turned off: ${{ time: stoppedAtClock }}`}
+            </span>
+          ) : null}
+        </>
       )}
       <span className="text-muted-foreground">{gt`Open environment`}</span>
     </div>
@@ -141,8 +160,8 @@ export function ThreadDetailsSandbox({ environmentId }: { readonly environmentId
       showHeading={false}
       data-thread-details-compact-rows
     >
-      <div className="grid grid-cols-[auto_minmax(2.5rem,1fr)_auto] gap-x-3 text-xs">
-        <div className="col-span-3 flex h-6 items-center gap-1 rounded-lg ps-2.5 pe-1.5 hover:bg-black/[0.035] dark:hover:bg-white/[0.08]">
+      <div className="flex flex-col text-xs">
+        <div className="flex h-6 items-center gap-1 rounded-lg ps-2.5 pe-1.5 hover:bg-black/[0.035] dark:hover:bg-white/[0.08]">
           <Tooltip>
             <TooltipTrigger
               render={
@@ -209,78 +228,112 @@ export function ThreadDetailsSandbox({ environmentId }: { readonly environmentId
         </div>
 
         {stopsAt !== null && sleepFill !== null && countdownShort !== null ? (
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Link
-                  to="/environments/$environmentId"
-                  params={{ environmentId }}
-                  aria-label={
-                    working > 0
-                      ? gt`Sleeps: kept awake while work runs`
-                      : gt`Sleeps in ${{ duration: countdownShort }}`
-                  }
-                  className="group col-span-3 grid h-6 grid-cols-subgrid items-center rounded-lg px-2.5 outline-none hover:bg-black/[0.035] active:bg-black/[0.06] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-popup-open:bg-black/[0.035] dark:hover:bg-white/[0.08] dark:active:bg-white/[0.12] dark:data-popup-open:bg-white/[0.08]"
-                />
-              }
-            >
-              <span className="max-w-28 truncate text-muted-foreground group-hover:text-foreground">
-                {gt({ context: "sandbox sleep countdown row label" })`Sleeps`}
-              </span>
-              <span className="relative h-[3px] rounded-full bg-muted-foreground/30 dark:bg-muted-foreground/20">
-                {sleepFill > 0 ? (
-                  <span
+          <div className="flex h-6 items-center gap-1 rounded-lg ps-2.5 pe-1.5 hover:bg-black/[0.035] dark:hover:bg-white/[0.08]">
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Link
+                    to="/environments/$environmentId"
+                    params={{ environmentId }}
+                    aria-label={
+                      working > 0
+                        ? gt`Sleeps: kept awake while work runs`
+                        : gt`Sleeps in ${{ duration: countdownShort }}`
+                    }
                     className={cn(
-                      "absolute inset-y-0 left-0 rounded-full",
-                      sleepTone === "error"
-                        ? "bg-error"
-                        : sleepTone === "warning"
-                          ? "bg-warning"
-                          : sleepTone === "success"
-                            ? "bg-success"
-                            : "bg-muted-foreground",
+                      "group grid min-w-0 flex-1 grid-cols-[auto_minmax(2rem,1fr)_auto] items-center gap-x-2.5 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                      !canExtend && "pe-1",
                     )}
-                    style={{ width: `max(${sleepFill}%, 6px)` }}
                   />
-                ) : null}
-              </span>
-              <span
-                className={cn(
-                  "text-end font-medium whitespace-nowrap tabular-nums",
-                  sleepTone === "error"
-                    ? "text-error-foreground"
-                    : sleepTone === "warning"
-                      ? "text-warning-foreground"
-                      : sleepTone === "success"
-                        ? "text-success-foreground"
-                        : "text-foreground/80",
-                )}
+                }
               >
-                {working > 0 ? (
-                  <>
-                    <span className="group-hover:hidden">{gt`Kept awake`}</span>
-                    <span className="hidden group-hover:inline">
-                      {idleMinutes !== null ? gt`${{ minutes: idleMinutes }} min idle` : gt`Active`}
-                    </span>
-                  </>
-                ) : stopClockTime !== null ? (
-                  <>
-                    <span className="group-hover:hidden">{countdownShort}</span>
-                    <span className="hidden group-hover:inline">{stopClockTime}</span>
-                  </>
-                ) : (
-                  countdownShort
-                )}
-              </span>
-            </TooltipTrigger>
-            <TooltipPopup side="left" sideOffset={16}>
-              {tooltipBody}
-            </TooltipPopup>
-          </Tooltip>
+                <span className="max-w-28 truncate text-muted-foreground group-hover:text-foreground">
+                  {gt({ context: "sandbox sleep countdown row label" })`Sleeps`}
+                </span>
+                <span className="relative h-[3px] rounded-full bg-muted-foreground/30 dark:bg-muted-foreground/20">
+                  {sleepFill > 0 ? (
+                    <span
+                      className={cn(
+                        "absolute inset-y-0 left-0 rounded-full",
+                        sleepTone === "error"
+                          ? "bg-error"
+                          : sleepTone === "warning"
+                            ? "bg-warning"
+                            : sleepTone === "success"
+                              ? "bg-success"
+                              : "bg-muted-foreground",
+                      )}
+                      style={{ width: `max(${sleepFill}%, 6px)` }}
+                    />
+                  ) : null}
+                </span>
+                <span
+                  className={cn(
+                    "text-end font-medium whitespace-nowrap tabular-nums",
+                    sleepTone === "error"
+                      ? "text-error-foreground"
+                      : sleepTone === "warning"
+                        ? "text-warning-foreground"
+                        : sleepTone === "success"
+                          ? "text-success-foreground"
+                          : "text-foreground/80",
+                  )}
+                >
+                  {working > 0 ? (
+                    <>
+                      <span className="group-hover:hidden">{gt`Kept awake`}</span>
+                      <span className="hidden group-hover:inline">
+                        {idleMinutes !== null
+                          ? gt`${{ minutes: idleMinutes }} min idle`
+                          : gt`Active`}
+                      </span>
+                    </>
+                  ) : stopClockTime !== null ? (
+                    <>
+                      <span className="group-hover:hidden">{countdownShort}</span>
+                      <span className="hidden group-hover:inline">{stopClockTime}</span>
+                    </>
+                  ) : (
+                    countdownShort
+                  )}
+                </span>
+              </TooltipTrigger>
+              <TooltipPopup side="left" sideOffset={16}>
+                {tooltipBody}
+              </TooltipPopup>
+            </Tooltip>
+            {canExtend ? (
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      type="button"
+                      size="icon-micro"
+                      variant="ghost-muted"
+                      disabled={extending || atMaxSleep}
+                      aria-label={
+                        atMaxSleep
+                          ? gt`Sleep time is at the 2-hour limit`
+                          : gt`Extend sleep by ${{ minutes: extendMinutes }} min`
+                      }
+                      onClick={() => void extend()}
+                    />
+                  }
+                >
+                  <PlusIcon />
+                </TooltipTrigger>
+                <TooltipPopup side="left" sideOffset={12}>
+                  {atMaxSleep
+                    ? gt`Already at the 2-hour limit`
+                    : gt`Extend sleep by ${{ minutes: extendMinutes }} min`}
+                </TooltipPopup>
+              </Tooltip>
+            ) : null}
+          </div>
         ) : null}
 
         {showStopConfirm ? (
-          <div className="col-span-3 mx-1 mt-1 rounded-lg border border-border/70 bg-background/80 p-2 text-xs">
+          <div className="mx-1 mt-1 rounded-lg border border-border/70 bg-background/80 p-2 text-xs">
             <p className="text-foreground/90">
               {gt`${plural(
                 { count: working },

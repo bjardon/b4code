@@ -3,19 +3,27 @@ import { isThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
 import type { BoatSandboxPower, EnvironmentId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { usePrimarySettings } from "../../hooks/useSettings";
-import { boatIdleStop } from "../../state/boatIdleStop";
+import { boatIdleStop, extendSandboxSleep, useSandboxExtends } from "../../state/boatIdleStop";
 import { useQuietThreadShells } from "../../state/entities";
 import { environmentPresentations } from "../../state/presentation";
-import { formatShortTimestamp } from "../../timestampFormat";
+import {
+  formatDayAwareTimestamp,
+  formatRelativeTimeLabel,
+  formatShortTimestamp,
+} from "../../timestampFormat";
+import { toastManager } from "../ui/toast";
 import { useSandboxPower } from "./BoatSandboxPower";
 
 const DEFAULT_IDLE_STOP_MINUTES = 20;
 const SLEEP_WARNING_MINUTES = 5;
 const SLEEP_ERROR_MINUTES = 2;
+const EXTEND_SLEEP_MINUTES = 30;
+/** boat's trial caps deadlines at 2 hours; disable extending once already near that ceiling. */
+const MAX_EXTENDABLE_REMAINING_MINUTES = 115;
 
 const IDLE_STOP_ATOM = Atom.make(AsyncResult.initial<number | null, never>()).pipe(
   Atom.withLabel("boat-sandboxes:idle-stop:idle"),
@@ -36,23 +44,30 @@ function sandboxStatusDotClassName(
   return "bg-warning";
 }
 
-function useSandboxWorkingCount(environmentId: EnvironmentId): number {
+function useSandboxThreadActivity(environmentId: EnvironmentId) {
   const threads = useQuietThreadShells();
-  let count = 0;
+  let working = 0;
+  let latestThreadMs: number | null = null;
   for (const thread of threads) {
-    if (thread.environmentId === environmentId && isThreadWorking(thread)) count += 1;
+    if (thread.environmentId !== environmentId) continue;
+    if (isThreadWorking(thread)) working += 1;
+    const updatedMs = Date.parse(thread.updatedAt);
+    if (!Number.isNaN(updatedMs) && (latestThreadMs === null || updatedMs > latestThreadMs)) {
+      latestThreadMs = updatedMs;
+    }
   }
-  return count;
+  return { working, latestThreadMs };
 }
 
 /**
- * Derived power state, sleep countdown, bar fill, and formatted clock time for a
- * boat.dev sandbox, or null for any non-sandbox environment.
+ * Derived power state, sleep countdown, bar fill, activity/stop timestamps, and
+ * wake/stop/extend actions for a boat.dev sandbox, or null for any non-sandbox environment.
  */
 export function useSandboxStatus(environmentId: EnvironmentId) {
   const gt = useGT();
+  const messages = useMessages();
   const sandbox = useSandboxPower(environmentId);
-  const working = useSandboxWorkingCount(environmentId);
+  const { working, latestThreadMs } = useSandboxThreadActivity(environmentId);
   const nowMinute = useNowMinute();
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const connected = useAtomValue(
@@ -64,6 +79,8 @@ export function useSandboxStatus(environmentId: EnvironmentId) {
       ? boatIdleStop.idleStop({ environmentId, input: {} })
       : IDLE_STOP_ATOM,
   );
+  const canExtendPermission = useAtomValue(boatIdleStop.extendSleep.permissionAtom(environmentId));
+  const extending = useSandboxExtends((state) => state.extending.has(environmentId));
 
   if (sandbox === null) return null;
 
@@ -147,6 +164,52 @@ export function useSandboxStatus(environmentId: EnvironmentId) {
             ? gt`${{ hours }} h`
             : gt`${{ hours }} h ${{ minutes: mins }} min`;
 
+  const stoppedAtIso =
+    status.stoppedAt !== undefined && status.stoppedAt !== null
+      ? DateTime.formatIso(status.stoppedAt)
+      : null;
+  const serverLastActiveMs =
+    status.lastActiveAt !== undefined && status.lastActiveAt !== null
+      ? DateTime.toEpochMillis(status.lastActiveAt)
+      : null;
+  const stoppedAtMs =
+    status.stoppedAt !== undefined && status.stoppedAt !== null
+      ? DateTime.toEpochMillis(status.stoppedAt)
+      : null;
+  const lastActiveMs =
+    latestThreadMs !== null || serverLastActiveMs !== null
+      ? Math.max(latestThreadMs ?? 0, serverLastActiveMs ?? 0)
+      : stoppedAtMs;
+  const lastActiveAtIso = lastActiveMs !== null ? new Date(lastActiveMs).toISOString() : null;
+
+  const lastActiveClock =
+    lastActiveAtIso !== null
+      ? formatDayAwareTimestamp(lastActiveAtIso, timestampFormat, nowMs, undefined, messages)
+      : null;
+  const lastActiveRelative =
+    lastActiveAtIso !== null ? formatRelativeTimeLabel(lastActiveAtIso, nowMs, messages) : null;
+  const stoppedAtClock =
+    stoppedAtIso !== null
+      ? formatDayAwareTimestamp(stoppedAtIso, timestampFormat, nowMs, undefined, messages)
+      : null;
+  const stoppedAtRelative =
+    stoppedAtIso !== null ? formatRelativeTimeLabel(stoppedAtIso, nowMs, messages) : null;
+
+  const canExtend = canStop && connected && canExtendPermission && stopsAt !== null;
+  const atMaxSleep =
+    remainingMinutes !== null && remainingMinutes >= MAX_EXTENDABLE_REMAINING_MINUTES;
+
+  const extend = async () => {
+    const failure = await extendSandboxSleep(environmentId, EXTEND_SLEEP_MINUTES);
+    if (failure !== null) {
+      toastManager.add({
+        type: "error",
+        title: gt`Could not extend ${{ label }}`,
+        description: failure,
+      });
+    }
+  };
+
   return {
     power,
     label,
@@ -166,9 +229,18 @@ export function useSandboxStatus(environmentId: EnvironmentId) {
     sleepTone,
     countdownShort,
     countdownLong,
+    lastActiveClock,
+    lastActiveRelative,
+    stoppedAtClock,
+    stoppedAtRelative,
     canWake,
     canStop,
+    canExtend,
+    extending,
+    atMaxSleep,
+    extendMinutes: EXTEND_SLEEP_MINUTES,
     wake,
     stop,
+    extend,
   };
 }
