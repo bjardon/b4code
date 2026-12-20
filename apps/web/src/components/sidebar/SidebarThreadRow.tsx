@@ -50,6 +50,7 @@ import {
   CircleDashedIcon,
   CircleDotDashedIcon,
   ClockIcon,
+  EllipsisIcon,
   FolderGit2Icon,
   GitBranchIcon,
   PinIcon,
@@ -1355,6 +1356,24 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     : props.sweepAction === "unsnooze"
       ? "wake"
       : props.sweepAction;
+  const touchActions =
+    destinationVerb === null && !isRenaming && !props.preview ? (
+      <button
+        type="button"
+        aria-label={gt`Thread actions for ${{ title: thread.title }}`}
+        aria-haspopup="menu"
+        className="-mx-1.5 hidden size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground active:bg-sidebar-row-active max-md:inline-flex pointer-coarse:inline-flex"
+        onPointerDown={(event) => event.stopPropagation()}
+        onDoubleClick={(event) => event.stopPropagation()}
+        onClick={(event) => {
+          event.stopPropagation();
+          const rect = event.currentTarget.getBoundingClientRect();
+          onContextMenu(threadRef, { x: rect.right, y: rect.bottom }, contextMenuSourceOf(event));
+        }}
+      >
+        <EllipsisIcon aria-hidden className="size-4" />
+      </button>
+    ) : null;
   const dragDestination =
     destinationVerb !== null ? (
       <span
@@ -2165,6 +2184,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 {jumpHintLabel ? <JumpHintBadge label={jumpHintLabel} /> : null}
               </span>
             )}
+            {touchActions}
             {props.sweepAction !== null ? dragDestination : null}
           </div>
           {multiline ? metaLine : null}
@@ -2339,6 +2359,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 {jumpHintLabel ? <JumpHintBadge label={jumpHintLabel} /> : null}
               </span>
             )}
+            {touchActions}
             {props.sweepAction !== null ? dragDestination : null}
           </div>
           {middleFolds ? null : (
