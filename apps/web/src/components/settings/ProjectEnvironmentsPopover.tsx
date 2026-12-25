@@ -1,4 +1,4 @@
-import { resolveEnvironmentMachineKind } from "@t3tools/contracts";
+import { resolveEnvironmentMachineKind } from "@t3tools/contracts/server";
 import { part, plural, useGT } from "gt-react";
 
 import type { SidebarProjectGroupMember } from "../../sidebarProjectGrouping";

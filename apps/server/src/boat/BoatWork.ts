@@ -1,18 +1,19 @@
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   BoatSandboxError,
   type BoatSandboxMoveThreadInput,
   type BoatSandboxMoveThreadResult,
   type BoatSandboxSetupProjectInput,
   type BoatSandboxSetupProjectResult,
-  type EnvironmentId,
-  type ModelSelection,
+} from "@t3tools/contracts/boatSandbox";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import {
   OrchestratorMcpCapabilitiesInput,
   OrchestratorMcpCapabilitiesResult,
   OrchestratorMcpFailure,
-  type Project,
-  type ProviderInteractionMode,
-  type RuntimeMode,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestratorMcp";
+import type { Project } from "@t3tools/contracts/project";
+import type { ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Base64 from "effect/encoding/Base64";
@@ -21,7 +22,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
-import { Tool } from "effect/ai";
+import * as Tool from "effect/ai/Tool";
 
 import { ProjectToolkit } from "../mcp/toolkits/project/tools.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
@@ -421,7 +422,9 @@ const make = Effect.gen(function* () {
     environmentId: EnvironmentId,
     limits: Limits,
   ) {
-    const found: Array<Project> = [];
+    const found: Array<
+      Tool.Success<typeof ProjectToolkit.tools.t3_project_list>["projects"][number]
+    > = [];
     let cursor: number | undefined;
     do {
       const page = yield* peerCall(
@@ -577,7 +580,7 @@ const make = Effect.gen(function* () {
       )).trim();
 
       yield* copyEnvFiles(sandbox, cwd, worktreePath);
-      const setupCommand = project.scripts
+      const setupCommand = (project.scripts ?? [])
         .filter((script) => script.runOnWorktreeCreate)
         .map((script) => script.command)
         .join(" && ");

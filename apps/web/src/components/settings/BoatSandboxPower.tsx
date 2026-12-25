@@ -1,4 +1,5 @@
-import type { BoatSandboxPower as Power, EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { BoatSandboxPower as Power } from "@t3tools/contracts/boatSandbox";
 import * as DateTime from "effect/DateTime";
 import { PowerIcon, PowerOffIcon } from "lucide-react";
 import { useGT } from "gt-react";

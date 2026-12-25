@@ -28,10 +28,7 @@ export function EnvironmentContextChip(props: {
           aria-label={gt`Machine, ${{ label }}`}
           data-markdown-copy={props.copyMarkdown}
         >
-          <EnvironmentMachineIcon
-            environmentId={props.record.environmentId}
-            kind={machineKind}
-          />
+          <EnvironmentMachineIcon environmentId={props.record.environmentId} kind={machineKind} />
           <ContextChipLabel>{label}</ContextChipLabel>
         </ContextChip>
       }

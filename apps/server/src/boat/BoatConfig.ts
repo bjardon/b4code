@@ -1,4 +1,5 @@
-import { BoatSandboxError, EnvironmentId, TrimmedNonEmptyString } from "@t3tools/contracts";
+import { EnvironmentId, TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
+import { BoatSandboxError } from "@t3tools/contracts/boatSandbox";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";

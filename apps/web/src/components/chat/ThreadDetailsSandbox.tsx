@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { Link } from "@tanstack/react-router";
 import { part, plural, useGT } from "gt-react";
 import { PlusIcon, PowerIcon, PowerOffIcon } from "lucide-react";

@@ -1,15 +1,11 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type {
-  ContextMenuItem,
-  EnvironmentId,
-  ProjectId,
-  ScopedThreadRef,
-  ThreadId,
-} from "@t3tools/contracts";
-import { msg } from "gt-react";
+import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { ContextMenuItem } from "@t3tools/contracts/ipc";
+import { getMessages, mSource, msg } from "gt-react";
 
-import { m } from "../i18n/messages";
+import type { MessageResolver } from "../i18n/messages";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { boatSandboxEnvironment, poweredSandboxesAtom } from "../state/boatSandboxes";
 import { toastManager } from "../components/ui/toast";
@@ -32,7 +28,7 @@ export function boatMoveMenuItems(
 ): ReadonlyArray<ContextMenuItem<BoatMoveMenuId>> {
   return sandboxesPoweredBy(environmentId).map((sandbox, index) => ({
     id: `${MOVE_PREFIX}${sandbox.status.environmentId}`,
-    label: m(msg`Move to ${{ sandbox: sandbox.status.label }}`),
+    label: mSource(msg`Move to ${{ sandbox: sandbox.status.label }}`),
     icon: "git-branch",
     ...(index === 0 ? { separatorBefore: true } : {}),
   }));
@@ -54,7 +50,7 @@ export function boatSetupMenu(
       sources.set(target, member);
       items.push({
         id: `${SETUP_PREFIX}${target}`,
-        label: m(msg`Set up on ${{ sandbox: sandbox.status.label }}`),
+        label: mSource(msg`Set up on ${{ sandbox: sandbox.status.label }}`),
         icon: "folder-plus",
       });
     }
@@ -74,7 +70,11 @@ export function boatSetupMenu(
 const labelOf = (environmentId: EnvironmentId) =>
   appAtomRegistry.get(poweredSandboxesAtom).get(environmentId)?.status.label ?? environmentId;
 
-function failed(title: string, result: Parameters<typeof squashAtomCommandFailure>[0]) {
+function failed(
+  title: string,
+  result: Parameters<typeof squashAtomCommandFailure>[0],
+  m: MessageResolver,
+) {
   toastManager.add({
     type: "error",
     title,
@@ -96,8 +96,8 @@ export function runBoatMoveAction(
   const label = labelOf(target);
   const progress = toastManager.add({
     type: "loading",
-    title: m(msg`Moving to ${{ sandbox: label }}…`),
-    description: m(
+    title: mSource(msg`Moving to ${{ sandbox: label }}…`),
+    description: mSource(
       msg("Copying the branch and changes, then setting up. This can take a few minutes."),
     ),
     timeout: 0,
@@ -105,10 +105,11 @@ export function runBoatMoveAction(
   void runAtomCommand(appAtomRegistry, boatSandboxEnvironment.moveThread, {
     environmentId: thread.environmentId,
     input: { threadId: thread.threadId, environmentId: target },
-  }).then((result) => {
+  }).then(async (result) => {
+    const m = await getMessages();
     toastManager.close(progress);
     if (result._tag === "Failure") {
-      failed(m(msg`Could not move to ${{ sandbox: label }}`), result);
+      failed(m(msg`Could not move to ${{ sandbox: label }}`), result, m);
       return;
     }
     toastManager.add({
@@ -130,16 +131,17 @@ function runBoatSetupAction(
   const label = labelOf(target);
   const progress = toastManager.add({
     type: "loading",
-    title: m(msg`Setting up on ${{ sandbox: label }}…`),
+    title: mSource(msg`Setting up on ${{ sandbox: label }}…`),
     timeout: 0,
   });
   void runAtomCommand(appAtomRegistry, boatSandboxEnvironment.setupProject, {
     environmentId: project.environmentId,
     input: { projectId: project.projectId, environmentId: target },
-  }).then((result) => {
+  }).then(async (result) => {
+    const m = await getMessages();
     toastManager.close(progress);
     if (result._tag === "Failure") {
-      failed(m(msg`Could not set up on ${{ sandbox: label }}`), result);
+      failed(m(msg`Could not set up on ${{ sandbox: label }}`), result, m);
       return;
     }
     const { cloned, copiedFiles, setupCommand } = result.value;

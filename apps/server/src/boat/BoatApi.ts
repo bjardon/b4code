@@ -1,4 +1,4 @@
-import { BoatSandboxError, type BoatSandboxPower } from "@t3tools/contracts";
+import { BoatSandboxError, type BoatSandboxPower } from "@t3tools/contracts/boatSandbox";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

@@ -6,19 +6,16 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import {
-  BOAT_SANDBOX_WS_METHODS,
-  type BoatSandboxStatus,
-  type EnvironmentId,
-} from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { BOAT_SANDBOX_WS_METHODS, type BoatSandboxStatus } from "@t3tools/contracts/boatSandbox";
 import * as Effect from "effect/Effect";
-import { AsyncResult, Atom } from "effect/reactivity";
-import { msg } from "gt-react";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import { getMessages, mSource, msg } from "gt-react";
 import { create } from "zustand";
 
 import { environmentCatalog, heldConnectionEnvironmentIdsAtom } from "../connection/catalog";
 import { connectionAtomRuntime } from "../connection/runtime";
-import { m } from "../i18n/messages";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentPresentations } from "./presentation";
 
@@ -189,7 +186,10 @@ function waitForConnection(environmentId: EnvironmentId): Promise<void> {
     // The supervisor may be in a long backoff from while the sandbox was down.
     const retry = setInterval(kick, 5_000);
     const timer = setTimeout(
-      () => finish(new Error(m(msg("The sandbox woke, but this app could not reconnect to it.")))),
+      () =>
+        finish(
+          new Error(mSource(msg("The sandbox woke, but this app could not reconnect to it."))),
+        ),
       RECONNECT_TIMEOUT_MS,
     );
     unsubscribe = appAtomRegistry.subscribe(environmentPresentations.presentationsAtom, check);
@@ -209,7 +209,7 @@ export function wakeSandbox(environmentId: EnvironmentId): Promise<void> {
   if (existing) return existing;
   const sandbox = readPoweredSandbox(environmentId);
   if (sandbox === null) {
-    return Promise.reject(new Error(m(msg("No connected server powers this sandbox."))));
+    return Promise.reject(new Error(mSource(msg("No connected server powers this sandbox."))));
   }
   const listAtom = list({ environmentId: sandbox.controllerEnvironmentId, input: {} });
   clearAwaitingWakeRefresh(environmentId);
@@ -221,6 +221,7 @@ export function wakeSandbox(environmentId: EnvironmentId): Promise<void> {
       input: { environmentId },
     });
     if (result._tag === "Failure") {
+      const m = await getMessages();
       throw new Error(
         thrownErrorMessage(squashAtomCommandFailure(result), m) ??
           m(msg("The sandbox did not wake.")),
@@ -263,14 +264,20 @@ function setStopping(environmentId: EnvironmentId, stopping: boolean) {
 /** Stops a powered sandbox through its controller. Resolves to the failure message, or null. */
 export async function stopSandbox(environmentId: EnvironmentId): Promise<string | null> {
   const sandbox = readPoweredSandbox(environmentId);
-  if (sandbox === null) return m(msg("No connected server powers this sandbox."));
+  if (sandbox === null) {
+    const m = await getMessages();
+    return m(msg("No connected server powers this sandbox."));
+  }
   setStopping(environmentId, true);
   const result = await runAtomCommand(appAtomRegistry, boatSandboxEnvironment.stop, {
     environmentId: sandbox.controllerEnvironmentId,
     input: { environmentId },
   }).finally(() => setStopping(environmentId, false));
-  return result._tag === "Failure"
-    ? (thrownErrorMessage(squashAtomCommandFailure(result), m) ??
-        m(msg("The sandbox did not stop.")))
-    : null;
+  if (result._tag === "Failure") {
+    const m = await getMessages();
+    return (
+      thrownErrorMessage(squashAtomCommandFailure(result), m) ?? m(msg("The sandbox did not stop."))
+    );
+  }
+  return null;
 }
