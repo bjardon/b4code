@@ -1,7 +1,8 @@
 import { useGT } from "gt-react";
 import { memo } from "react";
-import { Link } from "@tanstack/react-router";
+import { Link, useRouter } from "@tanstack/react-router";
 
+import { isHomeDraftOpen } from "../../homeDraft";
 import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
 import { T3Wordmark } from "../T3Wordmark";

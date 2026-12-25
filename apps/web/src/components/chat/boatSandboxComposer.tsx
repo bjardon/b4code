@@ -1,8 +1,7 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { PowerIcon } from "lucide-react";
-import { msg, useGT } from "gt-react";
+import { getMessages, mSource, msg, useGT } from "gt-react";
 
-import { m } from "../../i18n/messages";
 import {
   readPoweredSandbox,
   usePoweredSandbox,
@@ -49,6 +48,7 @@ async function wakeAndReport(environmentId: EnvironmentId): Promise<boolean> {
     await wakeSandbox(environmentId);
     return true;
   } catch (error) {
+    const m = await getMessages();
     toastManager.add(
       stackedThreadToast({
         type: "error",
@@ -71,8 +71,8 @@ export function wakeSandboxThenSend(environmentId: EnvironmentId, send: () => vo
     toastManager.add(
       stackedThreadToast({
         type: "info",
-        title: m(msg`Still waking ${{ environment: sandbox.status.label }}`),
-        description: m(msg("Your first message sends once it's up.")),
+        title: mSource(msg`Still waking ${{ environment: sandbox.status.label }}`),
+        description: mSource(msg("Your first message sends once it's up.")),
       }),
     );
     return true;

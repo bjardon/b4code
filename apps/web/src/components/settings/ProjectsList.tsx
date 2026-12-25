@@ -4,8 +4,9 @@ import {
   settlePromise,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { T, useGT } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import { PlusIcon, Settings2Icon, Trash2Icon } from "lucide-react";
 
 import { openCommandPalette } from "../../commandPaletteBus";
@@ -13,10 +14,9 @@ import { useComposerDraftStore } from "../../composerDraftStore";
 import { releaseProjectDraftUploads } from "../../lib/composerDraftUploads";
 import { readLocalApi } from "../../localApi";
 import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
-import { useThreadShells } from "../../state/entities";
+import { useQuietThreadShells } from "../../state/entities";
 import { projectEnvironment } from "../../state/projects";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { formatRelativeTimeLabel } from "../../timestampFormat";
 import { ProjectFavicon } from "../ProjectFavicon";
 import { Button } from "../ui/button";
 import { stackedThreadToast, toastManager } from "../ui/toast";
@@ -56,8 +56,9 @@ function ProjectEntryDescription({
  */
 export function ProjectsList() {
   const gt = useGT();
+  const messages = useMessages();
   const { groups, scope, search, selectScope } = useSettingsScope();
-  const threads = useThreadShells();
+  const threads = useQuietThreadShells();
   const deleteProject = useAtomCommand(projectEnvironment.delete, { reportFailure: false });
 
   const entries = ((): ProjectEntry[] => {
@@ -204,7 +205,7 @@ export function ProjectsList() {
               control={
                 <div className="flex items-center gap-1">
                   <span className="me-2 text-xs text-muted-foreground tabular-nums">
-                    {formatRelativeTimeLabel(entry.lastActivityAt)}
+                    {formatRelativeTimeLabel(entry.lastActivityAt, messages)}
                   </span>
                   <Tooltip>
                     <TooltipTrigger

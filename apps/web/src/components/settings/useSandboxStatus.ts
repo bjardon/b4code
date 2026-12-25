@@ -1,8 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
+import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
 import { isThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
-import type { BoatSandboxPower, EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { BoatSandboxPower } from "@t3tools/contracts/boatSandbox";
 import * as DateTime from "effect/DateTime";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useGT, useMessages } from "gt-react";
 
 import { useNowMinute } from "../../hooks/useNowMinute";
@@ -10,11 +13,7 @@ import { usePrimarySettings } from "../../hooks/useSettings";
 import { boatIdleStop, extendSandboxSleep, useSandboxExtends } from "../../state/boatIdleStop";
 import { useQuietThreadShells } from "../../state/entities";
 import { environmentPresentations } from "../../state/presentation";
-import {
-  formatDayAwareTimestamp,
-  formatRelativeTimeLabel,
-  formatShortTimestamp,
-} from "../../timestampFormat";
+import { formatDayAwareTimestamp, formatShortTimestamp } from "../../timestampFormat";
 import { toastManager } from "../ui/toast";
 import { useSandboxPower } from "./BoatSandboxPower";
 
@@ -187,13 +186,13 @@ export function useSandboxStatus(environmentId: EnvironmentId) {
       ? formatDayAwareTimestamp(lastActiveAtIso, timestampFormat, nowMs, undefined, messages)
       : null;
   const lastActiveRelative =
-    lastActiveAtIso !== null ? formatRelativeTimeLabel(lastActiveAtIso, nowMs, messages) : null;
+    lastActiveAtIso !== null ? formatRelativeTimeLabel(lastActiveAtIso, messages, nowMs) : null;
   const stoppedAtClock =
     stoppedAtIso !== null
       ? formatDayAwareTimestamp(stoppedAtIso, timestampFormat, nowMs, undefined, messages)
       : null;
   const stoppedAtRelative =
-    stoppedAtIso !== null ? formatRelativeTimeLabel(stoppedAtIso, nowMs, messages) : null;
+    stoppedAtIso !== null ? formatRelativeTimeLabel(stoppedAtIso, messages, nowMs) : null;
 
   const canExtend = canStop && connected && canExtendPermission && stopsAt !== null;
   const atMaxSleep =

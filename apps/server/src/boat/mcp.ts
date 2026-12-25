@@ -1,17 +1,18 @@
+import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
   BoatSandboxListResult,
   BoatSandboxMoveThreadResult,
   BoatSandboxSetupProjectResult,
   type BoatSandboxError,
-  EnvironmentId,
-  OrchestratorMcpFailure,
-  ProjectId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/boatSandbox";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { McpSchema, Tool, Toolkit } from "effect/ai";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as Tool from "effect/ai/Tool";
+import * as Toolkit from "effect/ai/Toolkit";
 
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../mcp/McpToolAccess.ts";
@@ -143,28 +144,28 @@ export const BoatHandlers = McpToolAccess.toLayer(BoatToolkit, {
   t3_sandbox_setup_project: McpToolAccess.writes(({ environmentId, projectId }) =>
     Effect.gen(function* () {
       const target = yield* pickSandbox(environmentId);
-      const resolvedProjectId =
-        projectId ??
-        (yield* Effect.gen(function* () {
-          const threadId = yield* callerThread;
-          const shell = yield* (yield* ThreadManagement.ThreadManagementService)
-            .getThreadShell(threadId)
-            .pipe(
-              Effect.mapError(
-                (cause) =>
-                  new OrchestratorMcpFailure({
-                    code: "orchestration_error",
-                    message: cause.message,
-                  }),
-              ),
-            );
-          if (shell === null)
-            return yield* new OrchestratorMcpFailure({
-              code: "invalid_request",
-              message: "Pass projectId.",
-            });
-          return shell.projectId;
-        }));
+      let resolvedProjectId = projectId;
+      if (resolvedProjectId === undefined) {
+        const threadId = yield* callerThread;
+        const shell = yield* (yield* ThreadManagement.ThreadManagementService)
+          .getThreadShell(threadId)
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new OrchestratorMcpFailure({
+                  code: "orchestration_error",
+                  message: cause.message,
+                }),
+            ),
+          );
+        if (shell === null) {
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: "Pass projectId.",
+          });
+        }
+        resolvedProjectId = shell.projectId;
+      }
       return yield* (yield* BoatWork.BoatWork)
         .setupProject({ projectId: resolvedProjectId, environmentId: target })
         .pipe(Effect.mapError(failed));

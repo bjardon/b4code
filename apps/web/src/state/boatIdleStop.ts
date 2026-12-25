@@ -5,13 +5,13 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { BOAT_SANDBOX_WS_METHODS, type EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { BOAT_SANDBOX_WS_METHODS } from "@t3tools/contracts/boatSandbox";
 import * as Effect from "effect/Effect";
-import { msg } from "gt-react";
+import { getMessages, msg } from "gt-react";
 import { create } from "zustand";
 
 import { connectionAtomRuntime } from "../connection/runtime";
-import { m } from "../i18n/messages";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { boatSandboxEnvironment, readPoweredSandbox } from "./boatSandboxes";
 
@@ -73,8 +73,12 @@ export async function extendSandboxSleep(
     environmentId,
     input: { minutes },
   }).finally(() => setExtending(environmentId, false));
-  return result._tag === "Failure"
-    ? (thrownErrorMessage(squashAtomCommandFailure(result), m) ??
-        m(msg("Could not extend the sandbox sleep time.")))
-    : null;
+  if (result._tag === "Failure") {
+    const m = await getMessages();
+    return (
+      thrownErrorMessage(squashAtomCommandFailure(result), m) ??
+      m(msg("Could not extend the sandbox sleep time."))
+    );
+  }
+  return null;
 }
