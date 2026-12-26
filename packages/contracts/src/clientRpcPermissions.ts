@@ -15,6 +15,7 @@ import {
 } from "./auth.ts";
 import { PeerLinkLinkPairingInput } from "./peerLink.ts";
 import { BOAT_SANDBOX_WS_METHODS } from "./boatSandbox.ts";
+import { HUB_WS_METHODS } from "./hub.ts";
 import { ORCHESTRATION_V2_WS_METHODS } from "./orchestrationV2.ts";
 import { WS_METHODS } from "./rpc.ts";
 
@@ -126,6 +127,9 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [BOAT_SANDBOX_WS_METHODS.setupProject]: AuthOrchestrationOperateScope,
   [BOAT_SANDBOX_WS_METHODS.setIdleStop]: AuthSettingsWriteScope,
   [BOAT_SANDBOX_WS_METHODS.extendSleep]: AuthEnvironmentMaintainScope,
+  [HUB_WS_METHODS.cancelQueued]: AuthOrchestrationOperateScope,
+  [HUB_WS_METHODS.retryQueued]: AuthOrchestrationOperateScope,
+  [HUB_WS_METHODS.putWorkspace]: AuthSettingsWriteScope,
 } as const;
 export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 
