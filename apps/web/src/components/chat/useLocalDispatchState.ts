@@ -20,11 +20,16 @@ export function useLocalDispatchState(input: {
   activePendingApproval: RuntimeRequestId | null;
   activePendingUserInput: RuntimeRequestId | null;
   threadError: string | null | undefined;
+  /** b4-code: the control plane keeps the last message for a machine that is away. */
+  waitsOnHub: boolean;
 }) {
   const [localDispatch, setLocalDispatch] = useState<LocalDispatchSnapshot | null>(null);
   const [localDispatchThreadKey, setLocalDispatchThreadKey] = useState(input.threadKey);
   if (localDispatchThreadKey !== input.threadKey) {
     setLocalDispatchThreadKey(input.threadKey);
+    setLocalDispatch(null);
+  } else if (input.waitsOnHub && localDispatch !== null) {
+    // Cleared for good: a cancelled message never shows up on the server.
     setLocalDispatch(null);
   }
 

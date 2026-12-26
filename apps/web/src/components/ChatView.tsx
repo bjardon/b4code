@@ -493,6 +493,7 @@ import {
 } from "./chat/useSystemComposerBanners";
 import { useDraftHeroLayoutTransition } from "./chat/useDraftHeroLayoutTransition";
 import { useLocalDispatchState } from "./chat/useLocalDispatchState";
+import { useCancelledMessages, useMessageWaits } from "../state/fleetHubs";
 import { draftFanoutSelectionsAtom, draftSendState } from "./chat/chatViewSend";
 import {
   isCompactCommandMessage,
@@ -837,8 +838,9 @@ export default function ChatView(props: ChatViewProps) {
   const committedServerMessageIds = deriveCommittedServerUserMessageIds(serverConversationRows);
   // Queued messages have no turn item until starting, so cancellation must retire their optimistic rows
   // separately.
+  const cancelledMessages = useCancelledMessages(environmentId);
   const serverAcknowledgedUserMessageIds = (() => {
-    const ids = new Set(committedServerMessageIds);
+    const ids = new Set([...committedServerMessageIds, ...cancelledMessages]);
     for (const message of serverProjection?.messages ?? []) {
       if (message.role === "user") ids.add(message.id);
     }
@@ -1785,6 +1787,7 @@ export default function ChatView(props: ChatViewProps) {
     activePendingApproval: activePendingApproval?.requestId ?? null,
     activePendingUserInput: activePendingUserInput?.requestId ?? null,
     threadError,
+    waitsOnHub: useMessageWaits(environmentId, optimisticUserMessages.at(-1)?.id ?? null),
   });
   const optimisticCompactionMessage = optimisticUserMessages.at(-1);
   const latestServerUserItem = serverConversationRows.findLast(

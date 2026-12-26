@@ -8,6 +8,7 @@ import { getMessages, mSource, msg } from "gt-react";
 import type { MessageResolver } from "../i18n/messages";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { boatSandboxEnvironment, poweredSandboxesAtom } from "../state/boatSandboxes";
+import { readFleetNodes } from "../state/fleetHubs";
 import { toastManager } from "../components/ui/toast";
 
 const MOVE_PREFIX = "boat-move:";
@@ -16,27 +17,53 @@ const SETUP_PREFIX = "boat-setup:";
 export type BoatMoveMenuId = `${typeof MOVE_PREFIX}${string}`;
 export type BoatSetupMenuId = `${typeof SETUP_PREFIX}${string}`;
 
-/** Sandboxes `environmentId` powers: work moves there through that server. */
-function sandboxesPoweredBy(environmentId: EnvironmentId) {
-  return [...appAtomRegistry.get(poweredSandboxesAtom).values()].filter(
-    (sandbox) => sandbox.controllerEnvironmentId === environmentId,
-  );
+interface WorkTarget {
+  readonly environmentId: EnvironmentId;
+  readonly label: string;
+  /** The server that copies the work: a control plane, or the source when it powers the target. */
+  readonly through: EnvironmentId;
 }
+
+/** Machines that can take work from `source`. */
+function workTargets(source: EnvironmentId): ReadonlyArray<WorkTarget> {
+  const targets = new Map<EnvironmentId, WorkTarget>();
+  const nodes = readFleetNodes();
+  const from = nodes.get(source);
+  for (const { hubEnvironmentId, node } of nodes.values()) {
+    const { environmentId, label } = node;
+    const readable =
+      source === hubEnvironmentId ||
+      (from?.hubEnvironmentId === hubEnvironmentId && from.node.acceptsWork);
+    if (environmentId === source || !readable || !node.acceptsWork || node.status === "offline") {
+      continue;
+    }
+    targets.set(environmentId, { environmentId, label, through: hubEnvironmentId });
+  }
+  for (const sandbox of appAtomRegistry.get(poweredSandboxesAtom).values()) {
+    const { environmentId, label } = sandbox.status;
+    if (sandbox.controllerEnvironmentId !== source || targets.has(environmentId)) continue;
+    targets.set(environmentId, { environmentId, label, through: source });
+  }
+  return [...targets.values()];
+}
+
+const sourceOf = (source: EnvironmentId, target: WorkTarget | undefined) =>
+  target === undefined || target.through === source ? {} : { sourceEnvironmentId: source };
 
 export function boatMoveMenuItems(
   environmentId: EnvironmentId,
 ): ReadonlyArray<ContextMenuItem<BoatMoveMenuId>> {
-  return sandboxesPoweredBy(environmentId).map((sandbox, index) => ({
-    id: `${MOVE_PREFIX}${sandbox.status.environmentId}`,
-    label: mSource(msg`Move to ${{ sandbox: sandbox.status.label }}`),
+  return workTargets(environmentId).map((target, index) => ({
+    id: `${MOVE_PREFIX}${target.environmentId}`,
+    label: mSource(msg`Move to ${{ sandbox: target.label }}`),
     icon: "git-branch",
     ...(index === 0 ? { separatorBefore: true } : {}),
   }));
 }
 
 /**
- * "Set up on <sandbox>" for each sandbox a member's server powers that holds no
- * member of this project yet, and the member each one copies from.
+ * "Set up on <machine>" for each machine that can take work from a member and holds
+ * no member of this project yet, and the member each one copies from.
  */
 export function boatSetupMenu(
   members: ReadonlyArray<{ readonly environmentId: EnvironmentId; readonly projectId: ProjectId }>,
@@ -44,13 +71,12 @@ export function boatSetupMenu(
   const sources = new Map<EnvironmentId, (typeof members)[number]>();
   const items: Array<ContextMenuItem<BoatSetupMenuId>> = [];
   for (const member of members) {
-    for (const sandbox of sandboxesPoweredBy(member.environmentId)) {
-      const target = sandbox.status.environmentId;
+    for (const { environmentId: target, label } of workTargets(member.environmentId)) {
       if (sources.has(target) || members.some((other) => other.environmentId === target)) continue;
       sources.set(target, member);
       items.push({
         id: `${SETUP_PREFIX}${target}`,
-        label: mSource(msg`Set up on ${{ sandbox: sandbox.status.label }}`),
+        label: mSource(msg`Set up on ${{ sandbox: label }}`),
         icon: "folder-plus",
       });
     }
@@ -68,7 +94,12 @@ export function boatSetupMenu(
 }
 
 const labelOf = (environmentId: EnvironmentId) =>
-  appAtomRegistry.get(poweredSandboxesAtom).get(environmentId)?.status.label ?? environmentId;
+  readFleetNodes().get(environmentId)?.node.label ??
+  appAtomRegistry.get(poweredSandboxesAtom).get(environmentId)?.status.label ??
+  environmentId;
+
+const workTarget = (source: EnvironmentId, target: EnvironmentId) =>
+  workTargets(source).find(({ environmentId }) => environmentId === target);
 
 function failed(
   title: string,
@@ -94,6 +125,7 @@ export function runBoatMoveAction(
   if (!action.startsWith(MOVE_PREFIX)) return false;
   const target = action.slice(MOVE_PREFIX.length) as EnvironmentId;
   const label = labelOf(target);
+  const through = workTarget(thread.environmentId, target);
   const progress = toastManager.add({
     type: "loading",
     title: mSource(msg`Moving to ${{ sandbox: label }}…`),
@@ -103,8 +135,12 @@ export function runBoatMoveAction(
     timeout: 0,
   });
   void runAtomCommand(appAtomRegistry, boatSandboxEnvironment.moveThread, {
-    environmentId: thread.environmentId,
-    input: { threadId: thread.threadId, environmentId: target },
+    environmentId: through?.through ?? thread.environmentId,
+    input: {
+      threadId: thread.threadId,
+      environmentId: target,
+      ...sourceOf(thread.environmentId, through),
+    },
   }).then(async (result) => {
     const m = await getMessages();
     toastManager.close(progress);
@@ -129,14 +165,19 @@ function runBoatSetupAction(
   if (!action.startsWith(SETUP_PREFIX)) return false;
   const target = action.slice(SETUP_PREFIX.length) as EnvironmentId;
   const label = labelOf(target);
+  const through = workTarget(project.environmentId, target);
   const progress = toastManager.add({
     type: "loading",
     title: mSource(msg`Setting up on ${{ sandbox: label }}…`),
     timeout: 0,
   });
   void runAtomCommand(appAtomRegistry, boatSandboxEnvironment.setupProject, {
-    environmentId: project.environmentId,
-    input: { projectId: project.projectId, environmentId: target },
+    environmentId: through?.through ?? project.environmentId,
+    input: {
+      projectId: project.projectId,
+      environmentId: target,
+      ...sourceOf(project.environmentId, through),
+    },
   }).then(async (result) => {
     const m = await getMessages();
     toastManager.close(progress);

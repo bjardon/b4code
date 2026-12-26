@@ -6,6 +6,8 @@ const env = vi.hoisted(() => ({ isElectron: false }));
 
 vi.mock("~/state/session", () => ({ readPreparedConnection }));
 vi.mock("~/env", () => env);
+// The real one starts the whole connection runtime.
+vi.mock("~/state/fleetHubs", () => ({ readFleetNodes: () => new Map() }));
 
 describe("browser target resolver", () => {
   beforeEach(() => readPreparedConnection.mockReset());

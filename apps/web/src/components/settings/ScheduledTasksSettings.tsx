@@ -101,6 +101,7 @@ import { providerInstanceEntriesFor } from "../../providerInstances";
 import { usePrimaryCloudLinkState } from "../../cloud/cloudLinkState";
 import { requestConfirmDialog } from "../../confirmDialog";
 import { webhookAddress } from "@t3tools/client-runtime/webhook-address";
+import { useFleetNode, useReachedThroughHub } from "../../state/fleetHubs";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { ScheduledRelativeLabel } from "./ScheduledRelativeLabel";
@@ -1391,6 +1392,8 @@ function WebhookEndpointField({
     serverEnvironment.rotateScheduledTaskWebhookToken.permissionAtom(environmentId),
   );
   const httpBaseUrl = useEnvironmentHttpBaseUrl(environmentId);
+  const throughHub = useReachedThroughHub(environmentId);
+  const ownUrl = useFleetNode(environmentId)?.node.url ?? null;
   const { copyToClipboard, isCopied } = useCopyToClipboard({
     target: {
       target: "webhook URL",
@@ -1410,7 +1413,16 @@ function WebhookEndpointField({
       </p>
     );
   }
-  const { address: url, copyable, note } = webhookAddress(endpoint, httpBaseUrl, messages);
+  const {
+    address: url,
+    copyable,
+    note,
+  } = webhookAddress(
+    endpoint,
+    // The control plane does not pass webhooks on.
+    (throughHub ? ownUrl : null) ?? httpBaseUrl,
+    messages,
+  );
   const rotateUrl = async () => {
     const confirmed =
       (await requestConfirmDialog(

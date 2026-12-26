@@ -12,6 +12,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Atom from "effect/reactivity/Atom";
 
+import { isElectron } from "../env";
 import { isGuestPage } from "../guestPage";
 import { isLocalEnvironmentDisabled } from "../localEnvironment";
 
@@ -64,6 +65,8 @@ const layerProvidedClientConnection = layerClientState.pipe(
     Connection.layerWithOptions({
       ...WEB_SERVER_CONFIG_SUBSCRIPTION_OPTIONS,
       pingInterval: "10 seconds",
+      // B4 Code runs no server of its own; fork/b4.ts serves this machine on 3780.
+      ...(isElectron ? { localServerOrigin: "http://127.0.0.1:3780" } : {}),
     }),
   ),
   Layer.provideMerge(
