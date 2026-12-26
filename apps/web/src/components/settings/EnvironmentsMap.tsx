@@ -213,6 +213,8 @@ function routeKindLabel(kind: ConnectionRouteKind, gt: GT): string {
       return gt`This device`;
     case "lan":
       return "LAN";
+    case "hub":
+      return gt`Control plane`;
     case "tailnet":
       return "Tailscale";
     case "vpn":

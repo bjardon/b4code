@@ -17,6 +17,9 @@ import { boatIdleStop } from "~/state/boatIdleStop";
 import { useQuietThreadShells } from "~/state/entities";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { type EnvironmentPresentation, useEnvironments } from "~/state/environments";
+import { QueuedActions } from "./QueuedActions";
+import { UnsavedMachines } from "./UnsavedMachines";
+import { useFleetNode } from "~/state/fleetHubs";
 import { SandboxStopsIn, useSandboxPower } from "../settings/BoatSandboxPower";
 import { useSandboxStatus } from "../settings/useSandboxStatus";
 import { JoinedStatus } from "./JoinedStatus";
@@ -177,6 +180,7 @@ function EnvironmentOverview({ environment }: { environment: EnvironmentPresenta
   const actions = useSavedEnvironmentActions();
   const setPinned = useSetEnvironmentPinned();
   const sandbox = useSandboxPower(environment.environmentId);
+  const fleetNode = useFleetNode(environment.environmentId);
   const primary = environment.entry.target._tag === "PrimaryConnectionTarget";
   return (
     <SettingsPageContainer>
@@ -209,6 +213,14 @@ function EnvironmentOverview({ environment }: { environment: EnvironmentPresenta
           />
         </SettingsSection>
       ) : null}
+      {fleetNode !== null && fleetNode.queue.length > 0 ? (
+        <SettingsSection title={gt`Waiting to send`}>
+          <div className="px-3 py-3 sm:px-4">
+            <QueuedActions fleetNode={fleetNode} />
+          </div>
+        </SettingsSection>
+      ) : null}
+      <UnsavedMachines hub={environment.environmentId} />
       <EnvironmentMachineLoadSection environmentId={environment.environmentId} />
       {actions.dialog}
     </SettingsPageContainer>
@@ -288,7 +300,7 @@ function EnvironmentSettingsTab({
   );
 }
 
-const IDLE_STOP_CHOICES = [10, 20, 30, 45, 60, 90, 120];
+const IDLE_STOP_CHOICES = [10, 20, 30, 45, 60, 90, 120, 240, 480, 1440];
 
 /** Sandbox power status, Wake/Stop control, and sleep countdown bar for the Overview tab. */
 function SandboxStatusRows({ environmentId }: { environmentId: EnvironmentId }) {
@@ -495,7 +507,7 @@ function SandboxStatusRows({ environmentId }: { environmentId: EnvironmentId }) 
                   </TooltipTrigger>
                   <TooltipPopup side="top">
                     {atMaxSleep
-                      ? gt`Already at the 2-hour limit`
+                      ? gt`Already at the 24-hour limit`
                       : gt`Push sleep time back by ${{ minutes: extendMinutes }} min`}
                   </TooltipPopup>
                 </Tooltip>
@@ -557,7 +569,10 @@ function IdleStopRow({
     minutes === null || IDLE_STOP_CHOICES.includes(minutes)
       ? IDLE_STOP_CHOICES
       : [...IDLE_STOP_CHOICES, minutes].toSorted((left, right) => left - right);
-  const label = (value: number) => gt`${{ minutes: value }} min`;
+  const label = (value: number) =>
+    value > 120 && value % 60 === 0
+      ? gt`${{ hours: value / 60 }} h`
+      : gt`${{ minutes: value }} min`;
 
   const choose = async (next: number) => {
     setSaving(true);

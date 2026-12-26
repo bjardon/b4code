@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
 import { isThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { BoatSandboxPower } from "@t3tools/contracts/boatSandbox";
+import { BOAT_MAX_AWAKE_MINUTES, type BoatSandboxPower } from "@t3tools/contracts/boatSandbox";
 import * as DateTime from "effect/DateTime";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
@@ -21,8 +21,7 @@ const DEFAULT_IDLE_STOP_MINUTES = 20;
 const SLEEP_WARNING_MINUTES = 5;
 const SLEEP_ERROR_MINUTES = 2;
 const EXTEND_SLEEP_MINUTES = 30;
-/** boat's trial caps deadlines at 2 hours; disable extending once already near that ceiling. */
-const MAX_EXTENDABLE_REMAINING_MINUTES = 115;
+const MAX_EXTENDABLE_REMAINING_MINUTES = BOAT_MAX_AWAKE_MINUTES - 5;
 
 const IDLE_STOP_ATOM = Atom.make(AsyncResult.initial<number | null, never>()).pipe(
   Atom.withLabel("boat-sandboxes:idle-stop:idle"),

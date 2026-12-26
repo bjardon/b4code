@@ -17,6 +17,7 @@ import { create } from "zustand";
 import { environmentCatalog, heldConnectionEnvironmentIdsAtom } from "../connection/catalog";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import { fleetHubs, readFleetNodes } from "./fleetHubs";
 import { environmentPresentations } from "./presentation";
 
 const list = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
@@ -63,10 +64,14 @@ export interface PoweredSandbox {
  */
 export const poweredSandboxesAtom = Atom.make((get) => {
   const sandboxes = new Map<EnvironmentId, PoweredSandbox>();
+  const hubs = get(fleetHubs.hubsAtom);
   for (const [environmentId, presentation] of get(environmentPresentations.presentationsAtom)) {
     if (presentation.connection.phase !== "connected") continue;
     const result = get(list({ environmentId, input: {} }));
     for (const status of AsyncResult.getOrElse(result, () => ({ sandboxes: [] })).sandboxes) {
+      const known = sandboxes.get(status.environmentId);
+      // The control plane is up when the other controllers are not, and it saves before it stops.
+      if (known !== undefined && hubs.has(known.controllerEnvironmentId)) continue;
       sandboxes.set(status.environmentId, { controllerEnvironmentId: environmentId, status });
     }
   }
@@ -101,9 +106,12 @@ function syncHeldSandboxConnections() {
   const sandboxes = appAtomRegistry.get(poweredSandboxesAtom);
   const waking = useSandboxWakes.getState().waking;
   const nextHeld = new Set<EnvironmentId>();
+  const forwarded = readFleetNodes();
   for (const [environmentId, { status }] of sandboxes) {
     if (
       (status.power === "stopped" || status.power === "stopping") &&
+      // The control plane answers for it while it is off.
+      !forwarded.has(environmentId) &&
       !waking.has(environmentId) &&
       !awaitingWakeRefresh.has(environmentId)
     ) {
@@ -141,8 +149,13 @@ export function startBoatSandboxConnectionHold(): () => void {
   const unsubscribe = appAtomRegistry.subscribe(poweredSandboxesAtom, syncHeldSandboxConnections, {
     immediate: true,
   });
+  const unsubscribeFleet = appAtomRegistry.subscribe(
+    fleetHubs.nodesAtom,
+    syncHeldSandboxConnections,
+  );
   return () => {
     unsubscribe();
+    unsubscribeFleet();
     for (const environmentId of awaitingWakeRefresh.keys()) {
       clearAwaitingWakeRefresh(environmentId);
     }

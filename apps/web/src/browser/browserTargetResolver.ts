@@ -11,9 +11,11 @@ import {
 } from "@t3tools/shared/hostClassification";
 
 import type { ConnectionTarget } from "@t3tools/client-runtime/connection";
+import { isHubBaseUrl } from "@t3tools/client-runtime/environment";
 
 import { isDesktopLocalConnectionTarget } from "~/connection/desktopLocal";
 import { isElectron } from "~/env";
+import { readFleetNodes } from "~/state/fleetHubs";
 import { readPreparedConnection } from "~/state/session";
 
 export { normalizeHostname, isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
@@ -21,7 +23,11 @@ export { normalizeHostname, isLocalLoopbackHost } from "@t3tools/shared/hostClas
 const readEnvironmentUrl = (environmentId: EnvironmentId): URL => {
   const connection = readPreparedConnection(environmentId);
   if (!connection) throw new Error(`Environment ${environmentId} is not connected.`);
-  return new URL(connection.httpBaseUrl);
+  if (!isHubBaseUrl(connection.httpBaseUrl)) return new URL(connection.httpBaseUrl);
+  // b4-code: the control plane forwards T3 Code, not the machine's other ports.
+  const own = readFleetNodes().get(environmentId)?.node.url;
+  if (own == null) throw new Error("Only the control plane can reach this environment's ports.");
+  return new URL(own);
 };
 
 const resolveEnvironmentPortTarget = (

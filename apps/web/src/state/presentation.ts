@@ -16,6 +16,7 @@ import * as Atom from "effect/reactivity/Atom";
 import { shallow } from "zustand/shallow";
 
 import { environmentCatalog } from "../connection/catalog";
+import { fleetHubs } from "./fleetHubs";
 import {
   environmentServerConfigsAtom,
   providersByEnvironmentIgnoringCheckedAtAtom,
@@ -37,6 +38,7 @@ export const environmentPresentations = createEnvironmentPresentationAtoms({
   catalogValueAtom: environmentCatalog.catalogValueAtom,
   stateAtom: environmentCatalog.stateAtom,
   serverConfigValueAtom: presentationConfigAtom,
+  rosterAtom: fleetHubs.rosterAtom,
 });
 
 export const mcpFailuresByEnvironmentAtom = createMcpFailuresAtom({
@@ -59,6 +61,7 @@ export const environmentHostPressureAtom = Atom.make((get) => {
 export const environmentSummaries = createEnvironmentSummaryAtoms({
   catalogValueAtom: environmentCatalog.catalogValueAtom,
   presentationAtom: environmentPresentations.presentationAtom,
+  rosterAtom: fleetHubs.rosterAtom,
 });
 
 const EMPTY_ENVIRONMENT_PRESENTATION_ATOM = Atom.make<EnvironmentPresentation | null>(null).pipe(

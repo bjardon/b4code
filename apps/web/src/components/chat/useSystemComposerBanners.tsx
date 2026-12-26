@@ -24,7 +24,7 @@ import {
 } from "../../hooks/useEnvironmentDisconnectDelay";
 import { serverEnvironment } from "../../state/server";
 import { type EnvironmentPresentation } from "../../state/environments";
-import { useBoatSandboxComposerBanner } from "./boatSandboxComposer";
+import { useBoatSandboxComposerBanner, useFleetComposerBanner } from "./boatSandboxComposer";
 import type { ComposerBannerStackItem } from "./ComposerBannerStack";
 import { ENVIRONMENT_RECONNECT_WARNING_GRACE_MS } from "../ChatView.logic";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -177,9 +177,12 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
   const serverUpdateFailureDismissed =
     serverUpdateState === dismissedServerUpdateState ||
     isServerUpdateFailureDismissed(serverUpdateState);
-  const sandboxBanner = useBoatSandboxComposerBanner(
+  const powerBanner = useBoatSandboxComposerBanner(
     activeEnvironmentUnavailableState?.environmentId ?? null,
   );
+  const fleetBanner = useFleetComposerBanner(activeThreadEnvironmentId);
+  // b4-code: with no connection, not even the control plane's saved copy is at hand.
+  const sandboxBanner = activeEnvironmentUnavailable ? powerBanner : fleetBanner;
   return (() => {
     const items: ComposerBannerStackItem[] = [];
     const updateRunning = serverUpdateState.status === "running";

@@ -1,6 +1,8 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import { PowerIcon } from "lucide-react";
-import { getMessages, mSource, msg, useGT } from "gt-react";
+import * as DateTime from "effect/DateTime";
+import { ClockIcon, MoonIcon, PowerIcon, TriangleAlertIcon, WifiOffIcon } from "lucide-react";
+import { getMessages, mSource, msg, useGT, useMessages } from "gt-react";
+import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
 
 import {
   readPoweredSandbox,
@@ -8,9 +10,83 @@ import {
   useSandboxWakes,
   wakeSandbox,
 } from "../../state/boatSandboxes";
+import { useFleetNode, useReachedThroughHub } from "../../state/fleetHubs";
+import { QueuedActions } from "../environments/QueuedActions";
 import { Button } from "../ui/button";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import type { ComposerBannerStackItem } from "./ComposerBannerStack";
+
+/**
+ * What to say about a machine the control plane answers for: what is shown is a saved copy, and
+ * what is sent waits there.
+ */
+export function useFleetComposerBanner(
+  environmentId: EnvironmentId | null,
+): ComposerBannerStackItem | null {
+  const gt = useGT();
+  const messages = useMessages();
+  const fleetNode = useFleetNode(environmentId);
+  const throughHub = useReachedThroughHub(environmentId);
+  if (environmentId === null || fleetNode === null) return null;
+  const { node, queue } = fleetNode;
+  // On a direct connection the machine answers for itself, whatever the control plane sees.
+  const status = throughHub ? node.status : "live";
+  if (status === "live" && queue.length === 0) return null;
+  const error = throughHub ? node.error : null;
+  const label = node.label;
+  const saved =
+    node.savedAt === null
+      ? null
+      : formatRelativeTimeLabel(DateTime.formatIso(node.savedAt), messages);
+  const text = {
+    live: {
+      icon: <ClockIcon />,
+      title: gt`Waiting to send to ${{ environment: label }}`,
+      description: undefined,
+    },
+    waking: {
+      icon: <PowerIcon />,
+      title: gt`Waking ${{ environment: label }}…`,
+      description: gt`Messages you send now go out once it's up, in about a minute.`,
+    },
+    asleep: {
+      icon: <MoonIcon />,
+      title: gt`${{ environment: label }} is asleep`,
+      description:
+        saved === null
+          ? gt`Send a message to wake it.`
+          : gt`Saved copy from ${{ time: saved }}. Send a message to wake it.`,
+    },
+    offline: {
+      icon: <WifiOffIcon />,
+      title: gt`${{ environment: label }} is offline`,
+      description:
+        saved === null
+          ? gt`Messages you send now go out when it's back. Files can't wait, so send those later.`
+          : gt`Saved copy from ${{ time: saved }}. Messages you send now go out when it's back. Files can't wait, so send those later.`,
+    },
+  }[status];
+  return {
+    id: `fleet-node:${environmentId}`,
+    variant: error === null ? "default" : "warning",
+    group: "environment",
+    icon: error === null ? text.icon : <TriangleAlertIcon />,
+    title: text.title,
+    description: error ?? text.description,
+    children:
+      queue.length > 0 ? (
+        <div className="min-w-0 ps-7">
+          <QueuedActions fleetNode={fleetNode} />
+        </div>
+      ) : undefined,
+    actions:
+      status === "asleep" ? (
+        <Button size="xs" variant="ghost" onClick={() => void wakeAndReport(environmentId)}>
+          {gt`Wake`}
+        </Button>
+      ) : undefined,
+  };
+}
 
 /** Replaces the offline banner for a sandbox some connected server powers: it is off, not lost. */
 export function useBoatSandboxComposerBanner(

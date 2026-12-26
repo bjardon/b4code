@@ -17,6 +17,7 @@ import {
 import { type ReactNode, useState } from "react";
 
 import { environmentCatalog } from "../../connection/catalog";
+import { useOfflineBehindHub } from "../../state/fleetHubs";
 import { useSetEnvironmentPinned } from "../../hooks/useEnvironmentPin";
 import { isElectron } from "../../env";
 import { cn } from "../../lib/utils";
@@ -315,6 +316,7 @@ function EnvironmentSidebarRow({
   const gt = useGT();
   const messages = useMessages();
   const sandbox = useSandboxPower(environment.environmentId);
+  const offlineBehindHub = useOfflineBehindHub(environment.environmentId);
   const retryNow = useAtomCommand(environmentCatalog.retryNow);
   const [confirmingStop, setConfirmingStop] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
@@ -354,6 +356,9 @@ function EnvironmentSidebarRow({
   } else if (!enabled) {
     dotClassName = "bg-muted-foreground/40";
     statusParts = { power: gt`Switched off` };
+  } else if (offlineBehindHub) {
+    dotClassName = connectionPhaseDotClassName("offline");
+    statusParts = { power: gt`Offline` };
   } else {
     dotClassName = connectionPhaseDotClassName(phase);
     statusParts = {
