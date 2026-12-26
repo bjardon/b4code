@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off globalFetch:off globalDate:off globalTimers:off - runs before `vp i`, so only Node built-ins exist.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console, effecttsgo/global-fetch, effecttsgo/global-date, effecttsgo/global-timers -- runs before `vp i`, so only Node built-ins exist.
 /**
  * Builds and runs b4-code from a dedicated checkout: sync, deploy, deploy-result,
- * service, doctor, pair, signing, boat. fork/README.md covers each command and B4_* variable.
+ * service, doctor, pair, signing, boat, hub. fork/README.md covers each command and B4_* variable.
  */
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
@@ -57,12 +57,22 @@ const APP_ICON_TARGETS = {
 const LAUNCHD_LABEL = "dev.b4code.server";
 const DEPLOY_JOB_LAUNCHD = "dev.b4code.deploy";
 const DEPLOY_JOB_SYSTEMD = "b4-code-deploy";
-// playbox and boatbox are boat.dev sandboxes that run only while Bruno works, and SSH fails while they're stopped.
-const LINUX_SSH_TARGETS: ReadonlyArray<{ target: string; boatSandbox?: string }> = [
-  { target: "bjardon@playbox", boatSandbox: "playbox" },
-  { target: "synora@boatbox", boatSandbox: "boatbox" },
+interface FleetMachine {
+  readonly name: string;
+  readonly target: string;
+  /** Its name on boat.dev, which stops it when it idles. */
+  readonly boatSandbox?: string;
+  /** Off whenever Bruno closes the lid, so being unreachable is not a failure. */
+  readonly sleeps?: true;
+}
+// In deploy order: clients reach the others through the control plane.
+const FLEET: ReadonlyArray<FleetMachine> = [
+  { name: "Control Plane", target: "control@devbox" },
+  { name: "boatbox", target: "synora@boatbox", boatSandbox: "boatbox" },
+  { name: "playbox", target: "bjardon@playbox", boatSandbox: "playbox" },
+  { name: "Mac", target: "brunojardon@brunos-macbook-air.tail550a87.ts.net", sleeps: true },
 ];
-const BOAT_UP_STATES = new Set(["ready", "idle", "running"]);
+const SSH_OPTIONS = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=10"];
 const launchdPlistPath = NodePath.join(
   NodeOS.homedir(),
   "Library/LaunchAgents",
@@ -116,6 +126,95 @@ function sync() {
 }
 
 async function deploy() {
+  if (process.argv.includes("--all")) return deployFleet();
+  return deployHere();
+}
+
+function isThisMachine(machine: FleetMachine): boolean {
+  if (isMac) return machine.name === "Mac";
+  return machine.target === `${NodeOS.userInfo().username}@${NodeOS.hostname().split(".")[0]}`;
+}
+
+const answersSsh = (target: string) =>
+  NodeChildProcess.spawnSync("ssh", [...SSH_OPTIONS, target, "true"], { stdio: "ignore" })
+    .status === 0;
+
+// A login shell, because macOS gives SSH commands a PATH without Homebrew.
+const b4On = (target: string, command: string) =>
+  NodeChildProcess.spawnSync(
+    "ssh",
+    [...SSH_OPTIONS, target, `"$SHELL" -lc 'cd ~/.b4-code/src && node fork/b4.ts ${command}'`],
+    { stdio: "inherit" },
+  );
+
+/**
+ * Deploys every machine from whichever one runs this, itself last because its restart can end
+ * the session that asked. A sandbox it wakes stops itself again once it idles.
+ */
+async function deployFleet() {
+  if (repoRoot !== deployCheckout) {
+    fail(`deploy only runs from ${deployCheckout}; this checkout is ${repoRoot}.`);
+  }
+  const results: Array<string> = [];
+  const failed: Array<string> = [];
+  for (const machine of FLEET.filter((candidate) => !isThisMachine(candidate))) {
+    console.log(`\n${machine.name} (${machine.target}):`);
+    const problem = await deployOver(machine);
+    if (problem === undefined) results.push(`${machine.name} deployed`);
+    else if (problem.skipped) results.push(`${machine.name} skipped: ${problem.reason}`);
+    else {
+      failed.push(machine.name);
+      results.push(`${machine.name} FAILED: ${problem.reason}`);
+    }
+  }
+  console.log(`\nb4: ${results.join("; ")}.`);
+  const here = FLEET.find(isThisMachine);
+  if (here !== undefined) {
+    console.log(`\n${here.name} (this machine):`);
+    await deployHere();
+  }
+  if (failed.length > 0) process.exitCode = 1;
+}
+
+async function deployOver(
+  machine: FleetMachine,
+): Promise<{ readonly skipped: boolean; readonly reason: string } | undefined> {
+  if (machine.boatSandbox !== undefined) {
+    let state = await boatSandboxState(machine.boatSandbox);
+    for (let attempt = 0; attempt < 60 && (state === "starting" || state === "stopping");) {
+      if (attempt++ === 0) console.log(`b4: ${machine.name} is ${state}; waiting for it.`);
+      sleep(5000);
+      state = await boatSandboxState(machine.boatSandbox);
+    }
+    if (state === undefined) return { skipped: false, reason: "boat.dev did not say its state" };
+    if (state === "failed") return { skipped: false, reason: "boat.dev reports it failed" };
+    if (state === "starting" || state === "stopping") {
+      return { skipped: false, reason: `it is still ${state}` };
+    }
+    if (state === "stopped") {
+      console.log(`b4: ${machine.name} is stopped; waking it.`);
+      if (!(await resumeBoatSandbox(machine.boatSandbox))) {
+        return { skipped: false, reason: "boat.dev did not resume it" };
+      }
+    }
+    // boat reports it running before its SSH answers, whoever started it.
+    for (let attempt = 0; attempt < 30 && !answersSsh(machine.target); attempt++) {
+      sleep(5000);
+    }
+  }
+  if (!answersSsh(machine.target)) {
+    return { skipped: machine.sleeps === true, reason: `${machine.target} does not answer SSH` };
+  }
+  const deployed = b4On(machine.target, "deploy");
+  return deployed.status === 0
+    ? undefined
+    : {
+        skipped: false,
+        reason: `deploy exited with ${String(deployed.status ?? deployed.signal)}`,
+      };
+}
+
+async function deployHere() {
   // `reset --hard` below discards local changes, so it only runs in the checkout
   // reserved for deploys, never in one used for development.
   if (repoRoot !== deployCheckout) {
@@ -1145,6 +1244,17 @@ async function doctor() {
     report(answer === "HTTP 200" ? "ok" : "FAIL", "server", `${origin} answered ${answer}`);
   }
 
+  const hub = readJsonObject(NodePath.join(home, "hub.json"));
+  if (hub?.enabled === true) {
+    const machines = Array.isArray(hub.machines) ? hub.machines.length : 0;
+    report("ok", "control plane", `on, with SSH to ${machines} machines besides its sandboxes`);
+  }
+  for (const { id, label } of configuredSandboxes()) {
+    const state = await askBoatPower(id);
+    if (state === undefined) report("FAIL", "boat key", `boat.dev did not answer for ${label}`);
+    else report("ok", "boat key", `${label} is ${state}`);
+  }
+
   // A stack's cause lines carry no timestamp, so each takes its entry's.
   const recentErrors: Array<string> = [];
   let stamp = "?";
@@ -1157,33 +1267,29 @@ async function doctor() {
   for (const line of recentErrors.slice(-3)) report("warn", "recent log", line.slice(0, 160));
 
   if (process.argv.includes("--all")) {
-    if (!isMac) fail("--all runs from the Mac.");
-    for (const { target, boatSandbox } of LINUX_SSH_TARGETS) {
-      console.log(`\n${target}:`);
+    for (const machine of FLEET.filter((candidate) => !isThisMachine(candidate))) {
+      const { name, target, boatSandbox } = machine;
+      console.log(`\n${name} (${target}):`);
       if (boatSandbox !== undefined) {
-        const state = boatSandboxState(boatSandbox);
-        if (state === undefined || state === "error") {
-          report(
-            "FAIL",
-            target,
-            `boat sandbox ${boatSandbox} is ${state ?? "missing from `boat list`"}`,
-          );
+        const state = await boatSandboxState(boatSandbox);
+        if (state === undefined || state === "failed") {
+          report("FAIL", name, `boat sandbox ${boatSandbox} is ${state ?? "unknown to boat.dev"}`);
           continue;
         }
-        if (!BOAT_UP_STATES.has(state)) {
-          report("warn", target, `${state}, not checked`);
+        if (state !== "running") {
+          report("warn", name, `${state}, not checked`);
           continue;
         }
       }
-      const remote = NodeChildProcess.spawnSync(
-        "ssh",
-        [target, "cd ~/.b4-code/src && node fork/b4.ts doctor"],
-        { stdio: "inherit" },
-      );
-      if (remote.status === 0) report("ok", target, "doctor passed");
+      if (!answersSsh(target)) {
+        report(machine.sleeps === true ? "warn" : "FAIL", name, "does not answer SSH, not checked");
+        continue;
+      }
+      const remote = b4On(target, "doctor");
+      if (remote.status === 0) report("ok", name, "doctor passed");
       else {
         const outcome = remote.error?.message ?? String(remote.status ?? remote.signal);
-        report("FAIL", target, `doctor exited with ${outcome}`);
+        report("FAIL", name, `doctor exited with ${outcome}`);
       }
     }
   }
@@ -1207,42 +1313,134 @@ function recentServiceLog(): ReadonlyArray<string> {
   }
 }
 
-function boatSandboxState(name: string): string | undefined {
+function readJsonObject(path: string): Record<string, unknown> | undefined {
+  try {
+    return jsonObject(NodeFS.readFileSync(path, "utf8"));
+  } catch {
+    return undefined;
+  }
+}
+
+function jsonObject(text: string): Record<string, unknown> | undefined {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
+      ? { ...parsed }
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The sandboxes this machine's boat.json powers. */
+function configuredSandboxes(): ReadonlyArray<{ id: string; label: string }> {
+  const sandboxes: unknown = readJsonObject(NodePath.join(home, "boat.json"))?.sandboxes;
+  if (!Array.isArray(sandboxes)) return [];
+  return sandboxes.flatMap((entry: unknown) =>
+    typeof entry === "object" &&
+    entry !== null &&
+    "id" in entry &&
+    typeof entry.id === "string" &&
+    "label" in entry &&
+    typeof entry.label === "string"
+      ? [{ id: entry.id, label: entry.label }]
+      : [],
+  );
+}
+
+/** boat.dev with boat.json's key, so a machine without a signed-in boat CLI can use it. */
+async function boatApi(method: "GET" | "POST", path: string): Promise<string | undefined> {
+  const config = readJsonObject(NodePath.join(home, "boat.json"));
+  if (typeof config?.apiKey !== "string") return undefined;
+  const base = typeof config.apiUrl === "string" ? config.apiUrl : "https://boat.dev/api/v1";
+  try {
+    const response = await fetch(`${base.replace(/\/+$/, "")}${path}`, {
+      method,
+      headers: {
+        accept: "application/json",
+        authorization: `Bearer ${config.apiKey}`,
+        ...(method === "POST" ? { "content-type": "application/json" } : {}),
+      },
+      ...(method === "POST" ? { body: "{}" } : {}),
+      signal: AbortSignal.timeout(20_000),
+    });
+    return response.ok ? await response.text() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+type BoatPower = "running" | "stopping" | "stopped" | "starting" | "failed";
+
+/** What a sandbox boat describes is doing, as `sandboxPower` in the server's `BoatApi.ts` reads it. */
+function boatPower(sandbox: unknown): BoatPower | undefined {
+  if (typeof sandbox !== "object" || sandbox === null || !("state" in sandbox)) return undefined;
+  switch (sandbox.state) {
+    case "ready":
+    case "idle":
+    case "running": {
+      const stop = "stop" in sandbox ? sandbox.stop : null;
+      const status =
+        typeof stop === "object" && stop !== null && "status" in stop ? stop.status : null;
+      return status === "pending" || status === "failing" ? "stopping" : "running";
+    }
+    case "archiving":
+      return "stopping";
+    case "archived":
+    case "stopped":
+      return "stopped";
+    case "error":
+    case "cancelled":
+      return "failed";
+    default:
+      return "starting";
+  }
+}
+
+async function askBoatPower(sandboxId: string): Promise<BoatPower | undefined> {
+  const answer = await boatApi("GET", `/sandboxes/${encodeURIComponent(sandboxId)}`);
+  return answer === undefined ? undefined : boatPower(jsonObject(answer)?.sandbox);
+}
+
+async function boatSandboxState(name: string): Promise<BoatPower | undefined> {
+  const configured = configuredSandboxes().find((sandbox) => sandbox.label === name);
+  if (configured !== undefined) {
+    const state = await askBoatPower(configured.id);
+    if (state !== undefined) return state;
+  }
+  return listedBoatSandbox(name)?.state;
+}
+
+async function resumeBoatSandbox(name: string): Promise<boolean> {
+  const configured = configuredSandboxes().find((sandbox) => sandbox.label === name);
+  if (configured !== undefined) {
+    const path = `/sandboxes/${encodeURIComponent(configured.id)}/resume`;
+    if ((await boatApi("POST", path)) !== undefined) return true;
+  }
+  const listed = listedBoatSandbox(name);
+  if (listed === undefined) return false;
+  return (
+    NodeChildProcess.spawnSync("boat", ["resume", listed.id, "--no-update"], { stdio: "inherit" })
+      .status === 0
+  );
+}
+
+/** What the boat CLI lists, on a machine where it is signed in. */
+function listedBoatSandbox(name: string): { id: string; state: BoatPower } | undefined {
   const listing = NodeChildProcess.spawnSync("boat", ["list", "--all", "--json", "--no-update"], {
     encoding: "utf8",
   });
   if (listing.status !== 0) return undefined;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(listing.stdout);
-  } catch {
-    return undefined;
-  }
-  if (typeof parsed !== "object" || parsed === null || !("sandboxes" in parsed)) return undefined;
-  if (!Array.isArray(parsed.sandboxes)) return undefined;
-  for (const sandbox of parsed.sandboxes) {
+  const sandboxes = jsonObject(listing.stdout)?.sandboxes;
+  if (!Array.isArray(sandboxes)) return undefined;
+  for (const sandbox of sandboxes) {
     if (typeof sandbox !== "object" || sandbox === null) continue;
     if (!("name" in sandbox) || sandbox.name !== name) continue;
-    return "state" in sandbox && typeof sandbox.state === "string" ? sandbox.state : undefined;
+    if (!("id" in sandbox) || typeof sandbox.id !== "string") continue;
+    const state = boatPower(sandbox);
+    if (state !== undefined) return { id: sandbox.id, state };
   }
   return undefined;
-}
-
-function boatSandboxId(name: string): string {
-  const listing = read("boat", ["list", "--all", "--json", "--no-update"]);
-  const parsed: unknown = JSON.parse(listing);
-  if (typeof parsed === "object" && parsed !== null && "sandboxes" in parsed) {
-    const sandboxes: unknown = parsed.sandboxes;
-    if (Array.isArray(sandboxes)) {
-      for (const sandbox of sandboxes) {
-        if (typeof sandbox !== "object" || sandbox === null) continue;
-        if ("name" in sandbox && sandbox.name === name && "id" in sandbox) {
-          if (typeof sandbox.id === "string") return sandbox.id;
-        }
-      }
-    }
-  }
-  fail(`boat has no sandbox named ${name}.`);
 }
 
 /** A boat API key limited to `sandboxIds` and `actions`; boat shows the secret only here. */
@@ -1290,62 +1488,98 @@ function revokeBoatKey(secret: string): void {
   }
 }
 
+const flag = (key: string) => {
+  const index = process.argv.indexOf(`--${key}`);
+  return index === -1 ? undefined : process.argv[index + 1];
+};
+
+/** The environment a server says it is. */
+async function environmentAt(url: string): Promise<string> {
+  const answer = await fetch(`${url}/.well-known/t3/environment`, {
+    signal: AbortSignal.timeout(5000),
+  }).then(
+    (response) => response.text(),
+    (error: unknown) => fail(`${url} did not answer (${String(error)}). Is that machine running?`),
+  );
+  const environmentId = jsonObject(answer)?.environmentId;
+  if (typeof environmentId !== "string") fail(`${url} did not say which environment it is.`);
+  return environmentId;
+}
+
+/** A machine's `~/.b4-code/boat.json`, or this one's without `ssh`. */
+function readBoatJson(ssh: string | undefined): Record<string, unknown> | undefined {
+  if (ssh === undefined) return readJsonObject(NodePath.join(home, "boat.json"));
+  const remote = NodeChildProcess.spawnSync(
+    "ssh",
+    [...SSH_OPTIONS, ssh, "if [ -e ~/.b4-code/boat.json ]; then cat ~/.b4-code/boat.json; fi"],
+    { encoding: "utf8" },
+  );
+  if (remote.status !== 0) fail(`reading boat.json on ${ssh} failed: ${remote.stderr.trim()}`);
+  return remote.stdout.trim() === "" ? undefined : jsonObject(remote.stdout);
+}
+
+function writeBoatJson(ssh: string | undefined, config: Record<string, unknown>): void {
+  const text = `${JSON.stringify(config, null, 2)}\n`;
+  if (ssh === undefined) {
+    NodeFS.writeFileSync(NodePath.join(home, "boat.json"), text, { mode: 0o600 });
+    return;
+  }
+  const remote = NodeChildProcess.spawnSync(
+    "ssh",
+    [
+      ...SSH_OPTIONS,
+      ssh,
+      "umask 077 && mkdir -p ~/.b4-code && cat > ~/.b4-code/boat.json.new && mv ~/.b4-code/boat.json.new ~/.b4-code/boat.json",
+    ],
+    { input: text, stdio: ["pipe", "inherit", "inherit"] },
+  );
+  if (remote.status !== 0) fail(`writing boat.json on ${ssh} failed.`);
+}
+
 /**
- * `boat configure <name> --url <sandbox server URL> --ssh <user@host>`, from the
- * Mac with the boat CLI signed in. Writes this server's boat.json, which powers
- * the sandbox, and the sandbox's, which stops it once it idles. The sandbox must
- * be running. See fork/README.md.
+ * `boat configure <name> --url <sandbox server URL> --ssh <user@host>`, where the boat CLI is
+ * signed in. Writes the controller's boat.json, which powers the sandbox, and the sandbox's,
+ * which stops it once it idles. The controller is this machine, or `--controller <user@host>`.
+ * The sandbox must be running. See fork/README.md.
  */
 async function boat() {
   const [action, name] = process.argv.slice(3);
-  const flag = (key: string) => {
-    const index = process.argv.indexOf(`--${key}`);
-    return index === -1 ? undefined : process.argv[index + 1];
-  };
   const url = flag("url")?.replace(/\/+$/, "");
   const ssh = flag("ssh");
+  const controller = flag("controller");
   if (action !== "configure" || name === undefined || url === undefined || ssh === undefined) {
     fail(
-      "usage: node fork/b4.ts boat configure <sandbox name> --url <server URL> --ssh <user@host>",
+      "usage: node fork/b4.ts boat configure <sandbox name> --url <server URL> --ssh <user@host> [--controller <user@host>] [--idle-minutes <n>]",
     );
   }
-  const idleStopMinutes = Number(flag("idle-minutes") ?? "20");
-  const sandboxId = boatSandboxId(name);
-  const descriptor: unknown = await fetch(`${url}/.well-known/t3/environment`, {
-    signal: AbortSignal.timeout(5000),
-  }).then(
-    (response) => response.json(),
-    (error: unknown) =>
-      fail(
-        `${url} did not answer (${String(error)}). Resume ${name} with \`boat resume ${sandboxId}\`.`,
-      ),
-  );
-  const environmentId =
-    typeof descriptor === "object" && descriptor !== null && "environmentId" in descriptor
-      ? descriptor.environmentId
-      : undefined;
-  if (typeof environmentId !== "string") fail(`${url} did not say which environment it is.`);
+  const sandboxId = listedBoatSandbox(name)?.id ?? fail(`boat has no sandbox named ${name}.`);
+  const environmentId = await environmentAt(url);
 
-  const remote = NodeChildProcess.spawnSync(
-    "ssh",
-    ["-o", "BatchMode=yes", ssh, "umask 077 && mkdir -p ~/.b4-code && cat > ~/.b4-code/boat.json"],
-    {
-      input: `${JSON.stringify(
-        {
-          apiKey: createBoatKey(
-            `b4-${name}-self`,
-            [sandboxId],
-            ["sandbox.read", "sandbox.update", "sandbox.stop"],
-          ),
-          self: { id: sandboxId, idleStopMinutes },
-        },
-        null,
-        2,
-      )}\n`,
-      stdio: ["pipe", "inherit", "inherit"],
-    },
-  );
-  if (remote.status !== 0) fail(`writing boat.json on ${ssh} failed.`);
+  // A second controller leaves the key and idle window the sandbox already has.
+  const ownConfig = readBoatJson(ssh);
+  const ownSelf = ownConfig?.self;
+  const configured =
+    typeof ownSelf === "object" && ownSelf !== null && "id" in ownSelf && ownSelf.id === sandboxId;
+  const idleMinutes = Number(flag("idle-minutes") ?? "20");
+  if (!Number.isInteger(idleMinutes) || idleMinutes < 5 || idleMinutes > 24 * 60) {
+    fail("--idle-minutes must be a whole number from 5 to 1440.");
+  }
+  if (!configured || typeof ownConfig?.apiKey !== "string") {
+    writeBoatJson(ssh, {
+      ...ownConfig,
+      apiKey: createBoatKey(
+        `b4-${name}-self`,
+        [sandboxId],
+        ["sandbox.read", "sandbox.update", "sandbox.stop"],
+      ),
+      self: { id: sandboxId, idleStopMinutes: idleMinutes },
+    });
+  } else if (flag("idle-minutes") !== undefined) {
+    writeBoatJson(ssh, {
+      ...ownConfig,
+      self: { ...ownSelf, idleStopMinutes: idleMinutes },
+    });
+  }
 
   // boat resumes onto a machine that booted before the disk arrived, so logind
   // never saw the account's linger flag and its user services, b4-code among
@@ -1375,12 +1609,7 @@ async function boat() {
   });
   if (linger.status !== 0) fail(`installing the user-services unit on ${ssh} failed.`);
 
-  const configPath = NodePath.join(home, "boat.json");
-  let existing: Record<string, unknown> = {};
-  try {
-    const parsed: unknown = JSON.parse(NodeFS.readFileSync(configPath, "utf8"));
-    if (typeof parsed === "object" && parsed !== null) existing = { ...parsed };
-  } catch {}
+  const existing = readBoatJson(controller) ?? {};
   const others = Array.isArray(existing.sandboxes)
     ? existing.sandboxes.filter(
         (entry: unknown) =>
@@ -1395,10 +1624,10 @@ async function boat() {
     ),
     sandboxId,
   ];
-  // One key powers every sandbox here, so each configure replaces it with one that covers them all.
+  // One key powers every sandbox there, so each configure replaces it with one that covers them all.
   const config = {
     ...existing,
-    apiKey: createBoatKey(`b4-${NodeOS.hostname()}`, sandboxIds, [
+    apiKey: createBoatKey(`b4-${controller ?? NodeOS.hostname()}`, sandboxIds, [
       "sandbox.read",
       "sandbox.update",
       "sandbox.stop",
@@ -1406,12 +1635,64 @@ async function boat() {
     ]),
     sandboxes: [...others, { id: sandboxId, environmentId, label: name, url, ssh }],
   };
-  NodeFS.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
+  writeBoatJson(controller, config);
   if (typeof existing.apiKey === "string") revokeBoatKey(existing.apiKey);
-  console.log(
-    `b4: ${configPath} powers ${name} (${environmentId}); ${ssh} stops it after ${idleStopMinutes} idle minutes.`,
-  );
-  console.log("b4: restart this server (deploy) so agents here list the sandbox tools.");
+  const where = controller ?? "this machine";
+  console.log(`b4: ${where} powers ${name} (${environmentId}), which stops itself when it idles.`);
+  console.log(`b4: deploy ${where} so agents there list the sandbox tools.`);
+}
+
+/**
+ * Makes this server the control plane, or not, and tells it how to run git on machines that are
+ * not boat sandboxes. See fork/README.md.
+ */
+async function hub() {
+  const [action, name] = process.argv.slice(3);
+  const configPath = NodePath.join(home, "hub.json");
+  const existing = readJsonObject(configPath) ?? {};
+  const machines: ReadonlyArray<unknown> = Array.isArray(existing.machines)
+    ? existing.machines
+    : [];
+  const without = (key: "label" | "environmentId", value: string) =>
+    machines.filter(
+      (entry) =>
+        typeof entry !== "object" ||
+        entry === null ||
+        !Object.entries(entry).some(([field, held]) => field === key && held === value),
+    );
+  const save = (config: Record<string, unknown>) => {
+    NodeFS.mkdirSync(home, { recursive: true, mode: 0o700 });
+    NodeFS.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
+  };
+  if (action === "on" || action === "off") {
+    save({ ...existing, enabled: action === "on" });
+    console.log(`b4: control plane ${action}. Restart this server (deploy) to apply it.`);
+    return;
+  }
+  if (action === "remove" && name !== undefined) {
+    save({ ...existing, enabled: existing.enabled === true, machines: without("label", name) });
+    console.log(`b4: this server no longer runs git on ${name}.`);
+    return;
+  }
+  const url = flag("url")?.replace(/\/+$/, "");
+  const ssh = flag("ssh");
+  if (action !== "add" || name === undefined || url === undefined || ssh === undefined) {
+    fail(
+      "usage: node fork/b4.ts hub on | off | remove <label> | add <label> --url <server URL> --ssh <user@host> [--worktrees-dir <dir>]",
+    );
+  }
+  if (!answersSsh(ssh)) fail(`${ssh} does not answer SSH without a prompt.`);
+  const environmentId = await environmentAt(url);
+  const worktreesDir = flag("worktrees-dir");
+  save({
+    ...existing,
+    enabled: existing.enabled === true,
+    machines: [
+      ...without("environmentId", environmentId),
+      { environmentId, label: name, ssh, ...(worktreesDir === undefined ? {} : { worktreesDir }) },
+    ],
+  });
+  console.log(`b4: this server can run git on ${name} (${environmentId}) over ${ssh}.`);
 }
 
 function deployedBuild(): { node: string; commit: string; desktopCommit?: string } | undefined {
@@ -1530,8 +1811,9 @@ const commands: Record<string, () => void | Promise<void>> = {
   pair,
   signing: createSigningIdentity,
   boat,
+  hub,
 };
 const command = commands[process.argv[2] ?? ""];
 if (command === undefined)
-  fail("usage: node fork/b4.ts <sync|deploy|deploy-result|service|doctor|pair|signing|boat>");
+  fail("usage: node fork/b4.ts <sync|deploy|deploy-result|service|doctor|pair|signing|boat|hub>");
 await command();
