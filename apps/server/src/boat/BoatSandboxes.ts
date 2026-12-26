@@ -5,6 +5,7 @@ import {
   type BoatSandboxListResult,
   type BoatSandboxStatus,
 } from "@t3tools/contracts/boatSandbox";
+import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -68,9 +69,17 @@ export class BoatSandboxes extends Context.Service<
     /** The idle window of the sandbox this server runs on, or null when it is not one. */
     readonly idleStop: Effect.Effect<number | null, BoatSandboxError>;
     readonly setIdleStop: (minutes: number) => Effect.Effect<number, BoatSandboxError>;
+    /** Runs before a sandbox is stopped from here, while its server still answers. */
+    readonly beforeStops: (
+      hook: (environmentId: EnvironmentId) => Effect.Effect<void>,
+    ) => Effect.Effect<void>;
+    /** Runs first in every wake from here. */
+    readonly beforeWakes: (
+      hook: (environmentId: EnvironmentId) => Effect.Effect<void>,
+    ) => Effect.Effect<void>;
     /** Epoch ms until which `extendSleep` keeps this sandbox from stopping on idle. */
     readonly extendedStopAt: Effect.Effect<number>;
-    /** Adds `minutes` to this sandbox's current sleep deadline (clamped at boat's 2h max). */
+    /** Adds `minutes` to this sandbox's current sleep deadline (clamped at boat's maximum). */
     readonly extendSleep: (
       minutes: number,
     ) => Effect.Effect<BoatExtendSleepResult, BoatSandboxError>;
@@ -93,6 +102,15 @@ const make = Effect.gen(function* () {
   >(new Map());
   const answeredAt = yield* Ref.make<ReadonlyMap<string, number>>(new Map());
   const extendedStopAtMs = yield* Ref.make(0);
+  const beforeStop = yield* Ref.make<(environmentId: EnvironmentId) => Effect.Effect<void>>(
+    () => Effect.void,
+  );
+
+  const beforeWake = yield* Ref.make<(environmentId: EnvironmentId) => Effect.Effect<void>>(
+    () => Effect.void,
+  );
+  /** A wake that read the sandbox during a stop would take it for running. */
+  const stopping = yield* KeyedLock.make<EnvironmentId>();
 
   const provided = <A, E>(
     effect: Effect.Effect<
@@ -201,7 +219,8 @@ const make = Effect.gen(function* () {
   const runWake = Effect.fn("BoatSandboxes.runWake")(function* (environmentId: EnvironmentId) {
     const { sandbox, api } = yield* require(environmentId);
     yield* Effect.annotateCurrentSpan({ "boat.sandbox_id": sandbox.id });
-    let remote = yield* api.get(sandbox.id);
+    yield* (yield* Ref.get(beforeWake))(environmentId);
+    let remote = yield* stopping.withLock(environmentId, api.get(sandbox.id));
     if (sandboxPower(remote) === "stopping") {
       remote = yield* pollUntil(
         api.get(sandbox.id),
@@ -265,10 +284,15 @@ const make = Effect.gen(function* () {
   const stop = Effect.fn("BoatSandboxes.stop")(function* (environmentId: EnvironmentId) {
     const { sandbox, api } = yield* require(environmentId);
     yield* Effect.annotateCurrentSpan({ "boat.sandbox_id": sandbox.id });
-    const remote = yield* api.get(sandbox.id);
-    if (sandboxPower(remote) === "running" || sandboxPower(remote) === "starting") {
-      yield* api.stop(sandbox.id);
-    }
+    yield* stopping.withLock(
+      environmentId,
+      Effect.gen(function* () {
+        const remote = yield* api.get(sandbox.id);
+        if (sandboxPower(remote) !== "running" && sandboxPower(remote) !== "starting") return;
+        yield* (yield* Ref.get(beforeStop))(environmentId);
+        yield* api.stop(sandbox.id);
+      }),
+    );
     yield* Ref.update(answeredAt, (map) => {
       const next = new Map(map);
       next.delete(environmentId);
@@ -307,6 +331,8 @@ const make = Effect.gen(function* () {
     setIdleStop: Effect.fn("BoatSandboxes.setIdleStop")(function* (minutes) {
       return yield* provided(writeIdleStopMinutes(minutes));
     }),
+    beforeStops: Effect.fn("BoatSandboxes.beforeStops")((hook) => Ref.set(beforeStop, hook)),
+    beforeWakes: Effect.fn("BoatSandboxes.beforeWakes")((hook) => Ref.set(beforeWake, hook)),
     extendedStopAt: Ref.get(extendedStopAtMs),
     extendSleep: Effect.fn("BoatSandboxes.extendSleep")(function* (minutes) {
       const config = yield* loadConfig;

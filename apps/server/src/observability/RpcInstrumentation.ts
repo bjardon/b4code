@@ -1,4 +1,5 @@
 import { BOAT_SANDBOX_WS_METHODS } from "@t3tools/contracts/boatSandbox";
+import { HUB_WS_METHODS } from "@t3tools/contracts/hub";
 import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts/orchestrationV2";
 import { WS_METHODS, WsRpcGroup } from "@t3tools/contracts/rpc";
 import * as Effect from "effect/Effect";
@@ -95,6 +96,12 @@ const RPC_AGGREGATES = {
   [BOAT_SANDBOX_WS_METHODS.idleStop]: "boatSandboxes",
   [BOAT_SANDBOX_WS_METHODS.setIdleStop]: "boatSandboxes",
   [BOAT_SANDBOX_WS_METHODS.extendSleep]: "boatSandboxes",
+  [HUB_WS_METHODS.subscribe]: "hub",
+  [HUB_WS_METHODS.cancelQueued]: "hub",
+  [HUB_WS_METHODS.retryQueued]: "hub",
+  [HUB_WS_METHODS.putWorkspace]: "hub",
+  [HUB_WS_METHODS.attach]: "hub",
+  [HUB_WS_METHODS.respond]: "hub",
   [WS_METHODS.serverGetSettings]: "server",
   [WS_METHODS.threadHandoffOptions]: "threadHandoff",
   [WS_METHODS.threadHandoffStart]: "threadHandoff",

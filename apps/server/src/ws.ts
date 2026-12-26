@@ -356,6 +356,7 @@ import * as PullRequestSyncReactor from "./orchestration-v2/PullRequestSyncReact
 import * as SourceControlDiscovery from "./sourceControl/SourceControlDiscovery.ts";
 import * as BoatSandboxes from "./boat/BoatSandboxes.ts";
 import * as BoatWork from "./boat/BoatWork.ts";
+import * as HubRpcs from "./hub/HubRpcs.ts";
 import * as OtlpEndpointCheck from "./observability/OtlpEndpointCheck.ts";
 import * as TextGenerators from "./textGeneration/TextGenerators.ts";
 import * as SourceControlRepositoryService from "./sourceControl/SourceControlRepositoryService.ts";
@@ -3576,6 +3577,7 @@ const layerWsRpc = (
         const otlpEndpointCheck = yield* OtlpEndpointCheck.OtlpEndpointCheck;
         const boatSandboxes = yield* Effect.serviceOption(BoatSandboxes.BoatSandboxes);
         const boatWork = yield* Effect.serviceOption(BoatWork.BoatWork);
+        const hubHandlers = yield* HubRpcs.handlers;
         const boatUnavailable = Effect.fail(
           new BoatSandboxError({ message: "This server does not power boat sandboxes." }),
         );
@@ -4505,6 +4507,7 @@ const layerWsRpc = (
           [WS_METHODS.serverRefreshUsageRates]: (_input) => usage.refreshRates,
           [WS_METHODS.serverGetWrappedHistory]: () => wrapped.read(),
           [WS_METHODS.serverCheckOtlpEndpoint]: (input) => otlpEndpointCheck.check(input),
+          ...hubHandlers,
           [BOAT_SANDBOX_WS_METHODS.list]: (_input) =>
             Option.match(boatSandboxes, {
               onNone: () => Effect.succeed({ sandboxes: [] }),
@@ -5378,6 +5381,7 @@ export const layer = Layer.unwrap(
     const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
     // b4-code: optional so harnesses that never power sandboxes build without them.
     const boatServices = Context.mergeAll(
+      yield* HubRpcs.services,
       Option.match(yield* Effect.serviceOption(BoatSandboxes.BoatSandboxes), {
         onNone: () => Context.empty(),
         onSome: (service) => Context.make(BoatSandboxes.BoatSandboxes, service),

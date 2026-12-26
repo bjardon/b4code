@@ -24,6 +24,9 @@ import * as BoatWork from "./BoatWork.ts";
 const SandboxEnvironmentId = EnvironmentId.annotate({
   description: "The sandbox's environment. Omit when this server powers one sandbox.",
 });
+const TargetEnvironmentId = EnvironmentId.annotate({
+  description: "The target machine's environment. Omit when there is one; the error lists them.",
+});
 
 const shared = {
   failure: OrchestratorMcpFailure,
@@ -54,11 +57,11 @@ const SandboxPowerTool = Tool.make("t3_sandbox_power", {
 const SandboxMoveThreadTool = Tool.make("t3_sandbox_move_thread", {
   ...shared,
   description:
-    "Continue THIS thread in a boat sandbox. Copies its branch and uncommitted changes there over SSH (never via origin), runs setup, and starts a thread there that carries this conversation and keeps working. This checkout is left as is. Call last in your turn, then give the user the new thread's id.",
-  parameters: Schema.Struct({ environmentId: Schema.optional(SandboxEnvironmentId) }),
+    "Continue THIS thread on another of the user's machines, such as a boat sandbox, waking it if needed. Copies its branch and uncommitted changes there over SSH (never via origin), runs setup, and starts a thread there that carries this conversation and keeps working. This checkout is left as is. Call last in your turn, then give the user the new thread's id.",
+  parameters: Schema.Struct({ environmentId: Schema.optional(TargetEnvironmentId) }),
   success: BoatSandboxMoveThreadResult,
 })
-  .annotate(Tool.Title, "Move this thread to a boat sandbox")
+  .annotate(Tool.Title, "Move this thread to another machine")
   .annotate(Tool.Destructive, false)
   .annotate(Tool.OpenWorld, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
@@ -66,44 +69,51 @@ const SandboxMoveThreadTool = Tool.make("t3_sandbox_move_thread", {
 const SandboxSetupProjectTool = Tool.make("t3_sandbox_setup_project", {
   ...shared,
   description:
-    "Put a project on a boat sandbox: clone it into ~/projects, register it there, copy its ignored env files, and install dependencies on a fresh clone. Omit `projectId` for this thread's project.",
+    "Put a project on another of the user's machines, such as a boat sandbox: clone it into ~/projects, register it there, copy its ignored env files, and install dependencies on a fresh clone. Omit `projectId` for this thread's project.",
   parameters: Schema.Struct({
-    environmentId: Schema.optional(SandboxEnvironmentId),
+    environmentId: Schema.optional(TargetEnvironmentId),
     projectId: Schema.optional(ProjectId),
   }),
   success: BoatSandboxSetupProjectResult,
 })
-  .annotate(Tool.Title, "Set up a project on a boat sandbox")
+  .annotate(Tool.Title, "Set up a project on another machine")
   .annotate(Tool.Destructive, false)
   .annotate(Tool.OpenWorld, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
-export const BoatToolkit = Toolkit.make(
-  SandboxPowerTool,
-  SandboxMoveThreadTool,
-  SandboxSetupProjectTool,
-);
+export const BoatPowerToolkit = Toolkit.make(SandboxPowerTool);
+export const BoatWorkToolkit = Toolkit.make(SandboxMoveThreadTool, SandboxSetupProjectTool);
 
 const failed = (error: BoatSandboxError) =>
   new OrchestratorMcpFailure({ code: "orchestration_error", message: error.message });
 
-const pickSandbox = Effect.fn("BoatMcp.pickSandbox")(function* (
+const pickMachine = Effect.fn("BoatMcp.pickMachine")(function* (
   environmentId: EnvironmentId | undefined,
+  choices: ReadonlyArray<{ readonly environmentId: EnvironmentId; readonly label: string }>,
+  none: string,
 ) {
   if (environmentId !== undefined) return environmentId;
-  const { sandboxes } = yield* (yield* BoatSandboxes.BoatSandboxes).list.pipe(
-    Effect.mapError(failed),
-  );
-  const [only, ...rest] = sandboxes;
+  const [only, ...rest] = choices;
   if (only === undefined || rest.length > 0)
     return yield* new OrchestratorMcpFailure({
       code: "invalid_request",
       message:
         only === undefined
-          ? "This server powers no boat sandboxes."
-          : `Pass environmentId: ${sandboxes.map((sandbox) => `${sandbox.label} (${sandbox.environmentId})`).join(", ")}.`,
+          ? none
+          : `Pass environmentId: ${choices.map((choice) => `${choice.label} (${choice.environmentId})`).join(", ")}.`,
     });
   return only.environmentId;
+});
+
+const pickTarget = Effect.fn("BoatMcp.pickTarget")(function* (
+  environmentId: EnvironmentId | undefined,
+) {
+  const targets = yield* (yield* BoatWork.BoatWork).targets;
+  return yield* pickMachine(
+    environmentId,
+    targets,
+    "This server powers no sandboxes, and no control plane is connected to it now.",
+  );
 });
 
 const callerThread = McpInvocationContext.McpInvocationContext.pipe(
@@ -119,12 +129,17 @@ const callerThread = McpInvocationContext.McpInvocationContext.pipe(
   ),
 );
 
-export const BoatHandlers = McpToolAccess.toLayer(BoatToolkit, {
+export const BoatPowerHandlers = McpToolAccess.toLayer(BoatPowerToolkit, {
   t3_sandbox_power: McpToolAccess.writes(({ action, environmentId }) =>
     Effect.gen(function* () {
       const sandboxes = yield* BoatSandboxes.BoatSandboxes;
       if (action !== "status") {
-        const target = yield* pickSandbox(environmentId);
+        const powered = yield* sandboxes.list.pipe(Effect.mapError(failed));
+        const target = yield* pickMachine(
+          environmentId,
+          powered.sandboxes,
+          "This server powers no boat sandboxes.",
+        );
         yield* (action === "wake" ? sandboxes.wake(target) : sandboxes.stop(target)).pipe(
           Effect.mapError(failed),
         );
@@ -132,10 +147,13 @@ export const BoatHandlers = McpToolAccess.toLayer(BoatToolkit, {
       return yield* sandboxes.list.pipe(Effect.mapError(failed));
     }),
   ),
+});
+
+export const BoatWorkHandlers = McpToolAccess.toLayer(BoatWorkToolkit, {
   t3_sandbox_move_thread: McpToolAccess.actsAsCaller(({ environmentId }) =>
     Effect.gen(function* () {
       const threadId = yield* callerThread;
-      const target = yield* pickSandbox(environmentId);
+      const target = yield* pickTarget(environmentId);
       return yield* (yield* BoatWork.BoatWork)
         .moveThread({ threadId, environmentId: target }, { fromOwnTurn: true })
         .pipe(Effect.mapError(failed));
@@ -143,7 +161,7 @@ export const BoatHandlers = McpToolAccess.toLayer(BoatToolkit, {
   ),
   t3_sandbox_setup_project: McpToolAccess.writes(({ environmentId, projectId }) =>
     Effect.gen(function* () {
-      const target = yield* pickSandbox(environmentId);
+      const target = yield* pickTarget(environmentId);
       let resolvedProjectId = projectId;
       if (resolvedProjectId === undefined) {
         const threadId = yield* callerThread;
@@ -173,14 +191,23 @@ export const BoatHandlers = McpToolAccess.toLayer(BoatToolkit, {
   ),
 });
 
-/** Lists the tools only where `boat.json` names sandboxes, read once at startup. */
-export const whenSandboxesConfigured = <A, E, R>(registration: Layer.Layer<A, E, R>) =>
+/**
+ * Power belongs where `boat.json` names sandboxes. Moving work also belongs on a sandbox itself,
+ * whose `boat.json` only says when to stop, because its control plane does the copying. Read once
+ * at startup.
+ */
+export const whenConfigured = <A, E, R, A2, E2, R2>(tools: {
+  readonly power: Layer.Layer<A, E, R>;
+  readonly work: Layer.Layer<A2, E2, R2>;
+}) =>
   Layer.unwrap(
     readBoatConfig().pipe(
       Effect.map((config) =>
-        Option.exists(config, (value) => (value.sandboxes?.length ?? 0) > 0)
-          ? registration
-          : Layer.empty,
+        Option.match(config, {
+          onNone: () => Layer.empty,
+          onSome: ({ sandboxes = [] }) =>
+            sandboxes.length > 0 ? Layer.mergeAll(tools.power, tools.work) : tools.work,
+        }),
       ),
       Effect.orElseSucceed(() => Layer.empty),
     ),
