@@ -43,10 +43,14 @@ export type BoatSandboxListResult = typeof BoatSandboxListResult.Type;
 export const BoatSandboxTarget = Schema.Struct({ environmentId: EnvironmentId });
 export type BoatSandboxTarget = typeof BoatSandboxTarget.Type;
 
+/** The machine the work is on now; the environment that is asked when absent. */
+const sourceEnvironmentId = Schema.optionalKey(EnvironmentId);
+
 export const BoatSandboxMoveThreadInput = Schema.Struct({
-  /** A thread in this environment, with a git checkout. */
+  sourceEnvironmentId,
+  /** A thread there, with a git checkout. */
   threadId: ThreadId,
-  /** The sandbox environment to continue it in. */
+  /** The environment to continue it in. */
   environmentId: EnvironmentId,
 });
 export type BoatSandboxMoveThreadInput = typeof BoatSandboxMoveThreadInput.Type;
@@ -61,7 +65,8 @@ export const BoatSandboxMoveThreadResult = Schema.Struct({
 export type BoatSandboxMoveThreadResult = typeof BoatSandboxMoveThreadResult.Type;
 
 export const BoatSandboxSetupProjectInput = Schema.Struct({
-  /** A project in this environment whose checkout has an `origin` remote. */
+  sourceEnvironmentId,
+  /** A project there whose checkout has an `origin` remote. */
   projectId: ProjectId,
   environmentId: EnvironmentId,
 });
@@ -79,16 +84,21 @@ export const BoatSandboxSetupProjectResult = Schema.Struct({
 });
 export type BoatSandboxSetupProjectResult = typeof BoatSandboxSetupProjectResult.Type;
 
-/** Minutes without a running turn before a sandbox's own server stops it; boat allows at most 2 hours. */
-export const BoatIdleStopMinutes = Schema.Int.check(Schema.isBetween({ minimum: 5, maximum: 120 }));
+/** The longest a sandbox may be told to stay up in one go, idle or not. */
+export const BOAT_MAX_AWAKE_MINUTES = 24 * 60;
+
+/** Minutes without a running turn before a sandbox's own server stops it. */
+export const BoatIdleStopMinutes = Schema.Int.check(
+  Schema.isBetween({ minimum: 5, maximum: BOAT_MAX_AWAKE_MINUTES }),
+);
 export type BoatIdleStopMinutes = typeof BoatIdleStopMinutes.Type;
 
 export const BoatIdleStopInput = Schema.Struct({ minutes: BoatIdleStopMinutes });
 export type BoatIdleStopInput = typeof BoatIdleStopInput.Type;
 
-/** Minutes to add to the sandbox's sleep deadline in one extend action (clamped at boat's 2h max). */
+/** Minutes to add to the sandbox's sleep deadline in one extend action (at most a day ahead). */
 export const BoatExtendSleepMinutes = Schema.Int.check(
-  Schema.isBetween({ minimum: 1, maximum: 120 }),
+  Schema.isBetween({ minimum: 1, maximum: BOAT_MAX_AWAKE_MINUTES }),
 );
 export type BoatExtendSleepMinutes = typeof BoatExtendSleepMinutes.Type;
 

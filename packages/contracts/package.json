@@ -18,6 +18,7 @@
     "./background": "./src/background.ts",
     "./baseSchemas": "./src/baseSchemas.ts",
     "./boatSandbox": "./src/boatSandbox.ts",
+    "./hub": "./src/hub.ts",
     "./browserImport": "./src/browserImport.ts",
     "./browserProfile": "./src/browserProfile.ts",
     "./canonicalDigest": "./src/canonicalDigest.ts",

@@ -541,6 +541,7 @@ import {
 } from "./sourceControl.ts";
 import { VcsError } from "./vcs.ts";
 import { BoatSandboxRpcs } from "./boatSandbox.ts";
+import { HubRpcs } from "./hub.ts";
 import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
 
 export const WS_METHODS = {
@@ -3081,4 +3082,5 @@ export const WsRpcGroup = RpcGroup.make(
   WsOrchestrationV2SubscribeCommandOutputRpc,
   WsOrchestrationV2SubscribePromptSuggestionRpc,
   ...BoatSandboxRpcs,
+  ...HubRpcs,
 ).middleware(RpcScopeAuthorization);
