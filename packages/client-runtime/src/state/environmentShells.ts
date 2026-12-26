@@ -1,6 +1,6 @@
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { CommandId, EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ExecutionEnvironmentDescriptor } from "@t3tools/contracts/environment";
 import {
   ORCHESTRATION_V2_WS_METHODS,
@@ -84,6 +84,7 @@ export const shellSnapshotSequence = (state: EnvironmentShellState): number | un
 export interface ShellCommandDispatch {
   readonly session: RpcSession;
   readonly history: EnvironmentShellState["commandHistory"];
+  readonly commandId?: CommandId;
 }
 
 export interface ShellCommandReceipt {

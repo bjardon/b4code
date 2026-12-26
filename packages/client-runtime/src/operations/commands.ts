@@ -341,20 +341,19 @@ const allocateCommandId = Effect.fn("EnvironmentCommands.allocateCommandId")(fun
   return CommandId.make(yield* random.uuidV4());
 });
 
-const CommandDispatchObserver = Context.Reference<((session: RpcSession) => void) | undefined>(
-  "EnvironmentCommands/DispatchObserver",
-  { defaultValue: () => undefined },
-);
+const CommandDispatchObserver = Context.Reference<
+  ((session: RpcSession, commandId: CommandId) => void) | undefined
+>("EnvironmentCommands/DispatchObserver", { defaultValue: () => undefined });
 
 export function withCommandDispatch<A, E, R, D>(
   effect: Effect.Effect<A, E, R>,
-  onDispatch: (session: RpcSession) => D,
+  onDispatch: (session: RpcSession, commandId: CommandId) => D,
 ) {
   return Effect.suspend(() => {
     let dispatched: D | undefined;
     return effect.pipe(
-      Effect.provideService(CommandDispatchObserver, (session) => {
-        dispatched = onDispatch(session);
+      Effect.provideService(CommandDispatchObserver, (session, commandId) => {
+        dispatched = onDispatch(session, commandId);
       }),
       Effect.map((value) => ({ value, dispatched })),
     );
@@ -366,7 +365,7 @@ const dispatch = Effect.fnUntraced(function* (command: OrchestrationV2Command) {
   if (observe === undefined)
     return yield* request(ORCHESTRATION_V2_WS_METHODS.dispatchCommand, command);
   const session = yield* currentSession();
-  observe(session);
+  observe(session, command.commandId);
   return yield* requestInSession(session, ORCHESTRATION_V2_WS_METHODS.dispatchCommand, command);
 });
 

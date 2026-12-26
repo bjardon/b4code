@@ -111,6 +111,7 @@ const makePrimaryBroker = Effect.fn("clientRuntime.connection.broker.makePrimary
 });
 
 const makeBearerBroker = Effect.fn("clientRuntime.connection.broker.makeBearer")(function* () {
+  const presentation = yield* ClientCapabilities.ClientPresentation;
   const credentials = yield* ConnectionCredentialStore.ConnectionCredentialStore;
   const remote = yield* RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization;
 
@@ -141,6 +142,18 @@ const makeBearerBroker = Effect.fn("clientRuntime.connection.broker.makeBearer")
         directEndpoint: { httpBaseUrl: profile.httpBaseUrl, wsBaseUrl: profile.wsBaseUrl },
       });
       return { ...authorized, target } satisfies PreparedConnection;
+    }
+    if (profile.authorization === "cookie") {
+      const url = rpcSocketUrl(profile.wsBaseUrl);
+      yield* appendClientAnalyticsParams(url, presentation.metadata, "direct");
+      return {
+        environmentId: target.environmentId,
+        label: target.label,
+        httpBaseUrl: profile.httpBaseUrl,
+        socketUrl: url.toString(),
+        httpAuthorization: null,
+        target,
+      } satisfies PreparedConnection;
     }
     const credential = yield* credentials.get(credentialConnectionId(target.connectionId)).pipe(
       Effect.flatMap(

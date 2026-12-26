@@ -50,6 +50,7 @@ import {
   type ShellStreamEvent,
 } from "./shellReducer.ts";
 import { createThreadEnvironmentAtoms } from "./threadCommands.ts";
+import { FleetHubs, type FleetHubsState } from "../hub/fleetHubs.ts";
 import * as ThreadCommandQueue from "./threadCommandQueue.ts";
 import * as EnvironmentShells from "./environmentShells.ts";
 import * as EnvironmentThreads from "./environmentThreads.ts";
@@ -106,6 +107,7 @@ const makeHarness = Effect.fn("TestThreadCommands.makeHarness")(function* (optio
   readonly loadEarlier?: () => Effect.Effect<ThreadHistoryController.ThreadHistoryLoadEarlierResult>;
   readonly reconcilePendingWork?: (threadId: ThreadId) => Effect.Effect<void>;
   readonly connected?: boolean;
+  readonly hubs?: SubscriptionRef.SubscriptionRef<FleetHubsState>;
   /** Shared between harnesses to stand in for a restart. */
   readonly storage?: { value: string | null };
   /** Another tab's writes to `storage`. */
@@ -210,6 +212,10 @@ const makeHarness = Effect.fn("TestThreadCommands.makeHarness")(function* (optio
             SecureRandom.make((size) => new Uint8Array(size).fill(++randomCalls % 256)),
           ),
           Layer.succeed(ThreadTriageOutboxStore, store),
+          Layer.succeed(FleetHubs, {
+            state: options?.hubs ?? (yield* SubscriptionRef.make<FleetHubsState>(new Map())),
+            restore: () => Effect.die("unused"),
+          }),
           Layer.succeed(
             EnvironmentThreads.EnvironmentThreads,
             EnvironmentThreads.EnvironmentThreads.of({
@@ -542,6 +548,38 @@ describe("remote thread lifecycle commands", () => {
       expect(h.registry.get(h.visibleAtom)).toBe(confirmed);
       h.registry.set(h.snapshotAtom(ENVIRONMENT_ID), { ...SNAPSHOT, snapshotSequence: 4 });
       expect(h.registry.get(h.visibleAtom)?.threads[0]?.settledOverride).toBeNull();
+    }),
+  );
+
+  it.effect("drops the preview when the command is called off on a control plane", () =>
+    Effect.gen(function* () {
+      const hubs = yield* SubscriptionRef.make<FleetHubsState>(new Map());
+      const h = yield* makeHarness({ hubs });
+      const result = yield* Effect.forkChild(
+        h.commands.settle.run(h.registry, {
+          environmentId: ENVIRONMENT_ID,
+          input: { threadId: THREAD_ID },
+        }),
+        { startImmediately: true },
+      );
+      const request = yield* Queue.take(h.requests);
+      yield* Deferred.succeed(request.reply, { sequence: 3 });
+      yield* Fiber.join(result);
+      expect(h.registry.get(h.visibleAtom)?.threads[0]?.settledOverride).toBe("settled");
+      const hub = {
+        connected: true,
+        nodes: [],
+        queue: [],
+        workspace: new Map(),
+        cancelled: new Set<MessageId>(),
+        cancelledActions: new Set<string>([request.command.commandId]),
+      };
+      yield* SubscriptionRef.set(hubs, new Map([[EnvironmentId.make("hub"), hub]]));
+      yield* waitFor(
+        h.registry,
+        h.visibleAtom,
+        (shell) => shell?.threads[0]?.settledOverride === null,
+      );
     }),
   );
 });

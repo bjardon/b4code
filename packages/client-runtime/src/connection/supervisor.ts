@@ -359,6 +359,10 @@ export class EnvironmentSupervisor extends Context.Service<
   }
 >()("@t3tools/client-runtime/connection/supervisor/EnvironmentSupervisor") {}
 
+const entryNeedsNetwork = (entry: ConnectionCatalogEntry) =>
+  entry.target._tag !== "PrimaryConnectionTarget" &&
+  !connectionRoutes(entry).some((route) => connectionRouteKind(route) === "loopback");
+
 export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
   entry: ConnectionCatalogEntry,
   options?: EnvironmentSupervisorOptions,
@@ -383,11 +387,12 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
   const connectivity = yield* Connectivity.Connectivity;
   const driver = yield* ConnectionDriver.ConnectionDriver;
   const wakeups = yield* ConnectionWakeups.ConnectionWakeups;
-  // The primary environment served this client or runs beside it on loopback,
-  // so the device reporting offline (often wrongly) never parks it. The report
-  // still probes its live session, like any other network change.
+  // An environment that served this client or answers on loopback needs no
+  // network, so the device reporting offline (often wrongly) never parks it.
+  // The report still probes its live session, like any other network change.
+  let needsNetwork = entryNeedsNetwork(entry);
   const targetNetwork = (network: NetworkStatus): NetworkStatus =>
-    network === "offline" && target._tag === "PrimaryConnectionTarget" ? "unknown" : network;
+    network === "offline" && !needsNetwork ? "unknown" : network;
   const initialIntent: SupervisorIntent = {
     desired: options?.initiallyDesired ?? false,
     network: targetNetwork(yield* connectivity.status),
@@ -1126,7 +1131,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
           }
           break;
         case "NetworkChanged":
-          if (target._tag !== "PrimaryConnectionTarget") {
+          if (needsNetwork) {
             if (next.network === "offline" && !ignoreOffline) {
               return false;
             }
@@ -2075,7 +2080,14 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     Effect.withSpan("EnvironmentSupervisor.checkHttpOrigin"),
   );
 
-  const updateEntry = (next: ConnectionCatalogEntry) => Ref.set(currentEntry, next);
+  const updateEntry = Effect.fn("EnvironmentSupervisor.updateEntry")(function* (
+    next: ConnectionCatalogEntry,
+  ) {
+    yield* Ref.set(currentEntry, next);
+    if (needsNetwork === entryNeedsNetwork(next)) return;
+    needsNetwork = !needsNetwork;
+    yield* applyNetwork(yield* connectivity.status);
+  });
 
   return EnvironmentSupervisor.of({
     target,

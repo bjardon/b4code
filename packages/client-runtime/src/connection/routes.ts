@@ -6,9 +6,13 @@ import {
   normalizeHostname,
 } from "@t3tools/shared/hostClassification";
 import { parseUrl } from "@t3tools/shared/url";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { hubNodePath } from "@t3tools/contracts/hub";
 import type { DesktopSshEnvironmentTarget } from "@t3tools/contracts/ipc";
+import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
 
+import { isHubBaseUrl } from "../environment/endpoint.ts";
 import {
   BearerConnectionProfile,
   type ConnectionCatalogEntry,
@@ -29,6 +33,7 @@ export type ConnectionRouteKind =
   | "relay"
   | "loopback"
   | "lan"
+  | "hub"
   | "tailnet"
   | "vpn"
   | "public"
@@ -140,6 +145,7 @@ export function connectionRouteKind(route: ConnectionRoute): ConnectionRouteKind
       return "ssh";
     case "PrimaryConnectionTarget":
     case "BearerConnectionTarget": {
+      if (isHubBaseUrl(routeHttpBaseUrl(route))) return "hub";
       const hostname = routeHostname(route);
       if (hostname === null) return "public";
       const profile = Option.getOrNull(route.profile);
@@ -174,6 +180,7 @@ export function isDirectUploadConnection(
 ): boolean {
   const tag = connection?.target._tag;
   if (tag !== "PrimaryConnectionTarget" && tag !== "BearerConnectionTarget") return false;
+  if (isHubBaseUrl(connection!.httpBaseUrl)) return false;
   try {
     const kind = directAddressKind(new URL(connection!.httpBaseUrl).hostname, tailscalePeer);
     return kind === "loopback" || kind === "lan" || kind === "tailnet" || kind === "vpn";
@@ -206,11 +213,13 @@ export function isNearbyAddress(httpBaseUrl: string): boolean {
 const ROUTE_KIND_RANK: Record<ConnectionRouteKind, number> = {
   loopback: 0,
   lan: 1,
-  tailnet: 2,
-  vpn: 2,
-  public: 3,
-  ssh: 4,
-  relay: 5,
+  // Ahead of the machine's own addresses, which stop answering when it sleeps.
+  hub: 2,
+  tailnet: 3,
+  vpn: 3,
+  public: 4,
+  ssh: 5,
+  relay: 6,
 };
 
 export function insertRoute(
@@ -302,6 +311,8 @@ export function connectionRouteLabelText(route: ConnectionRoute, resolve: M = mS
         ? `SSH ${profile.target.username ? `${profile.target.username}@` : ""}${profile.target.hostname}`
         : "SSH";
     }
+    case "hub":
+      return resolve(msg("Control plane"));
     default:
       return addressLabelText(kind, routeHttpBaseUrl(route), resolve);
   }
@@ -340,6 +351,8 @@ export function mergeLearnedRoutes(input: {
   if (active._tag !== "RelayConnectionTarget" && active._tag !== "BearerConnectionTarget") {
     return null;
   }
+  // The machine's own addresses do not take the control plane's sign-in.
+  if (hubOfRoute(input.activeRoute) !== null) return null;
   const activeProfile = Option.getOrNull(input.activeRoute.profile);
   const authorization =
     active._tag === "RelayConnectionTarget" ||
@@ -376,6 +389,7 @@ export function mergeLearnedRoutes(input: {
   );
   const kept = saved.flatMap((route): ReadonlyArray<ConnectionRoute> => {
     const url = routeHttpBaseUrl(route);
+    if (hubOfRoute(route) !== null) return [route];
     if (!isLearned(route)) {
       return [
         url === null || !reported.has(normalized(url))
@@ -462,7 +476,11 @@ export function sendsTokenInClear(
   tailscale?: boolean,
 ): boolean {
   const profile = Option.getOrNull(route.profile);
-  if (profile?._tag !== "BearerConnectionProfile" || profile.authorization === "t3-connect") {
+  if (
+    profile?._tag !== "BearerConnectionProfile" ||
+    profile.authorization !== undefined ||
+    profile.hubEnvironmentId !== undefined
+  ) {
     return false;
   }
   if ((tailscale ?? profile.network === "tailscale") || !profile.httpBaseUrl.startsWith("http:")) {
@@ -502,6 +520,9 @@ function withNetwork(route: ConnectionRoute, tailscale: boolean): ConnectionRout
         ...(profile.authorization === undefined ? {} : { authorization: profile.authorization }),
         ...(tailscale ? { network: "tailscale" as const } : {}),
         ...(profile.pairedOver === undefined ? {} : { pairedOver: profile.pairedOver }),
+        ...(profile.hubEnvironmentId === undefined
+          ? {}
+          : { hubEnvironmentId: profile.hubEnvironmentId }),
       }),
     ),
   };
@@ -527,6 +548,64 @@ export function credentialConnectionId(connectionId: string): string {
 export function isLearned(route: ConnectionRoute): boolean {
   const profile = Option.getOrNull(route.profile);
   return profile?._tag === "BearerConnectionProfile" && profile.learned === true;
+}
+
+/** The control plane a route goes through; null for a route to the machine itself. */
+export function hubOfRoute(route: ConnectionRoute): EnvironmentId | null {
+  const profile = Option.getOrNull(route.profile);
+  return profile?._tag === "BearerConnectionProfile" ? (profile.hubEnvironmentId ?? null) : null;
+}
+
+/** How a client reaches a control plane, which its routes to the other machines repeat. */
+export interface HubAccess {
+  readonly environmentId: EnvironmentId;
+  readonly httpBaseUrl: string;
+  /** The saved credential to send; null when the page's own cookie signs in. */
+  readonly credentialId: string | null;
+}
+
+/** A saved environment's routes with its one route through `hub`, or without any through it. */
+export function withHubRoute(
+  routes: ReadonlyArray<ConnectionRoute>,
+  hub: HubAccess | { readonly environmentId: EnvironmentId },
+  node: { readonly environmentId: EnvironmentId; readonly label: string } | null,
+): ReadonlyArray<ConnectionRoute> {
+  const others = routes.filter((route) => hubOfRoute(route) !== hub.environmentId);
+  if (node === null || !("httpBaseUrl" in hub)) return others;
+  const base = new URL(hub.httpBaseUrl);
+  const prefix = `learned:hub:${hub.environmentId}:${node.environmentId}`;
+  const connectionId = hub.credentialId === null ? prefix : `${prefix}@${hub.credentialId}`;
+  const path = `${base.host}${hubNodePath(node.environmentId)}/`;
+  const secure = base.protocol === "https:";
+  const route: ConnectionRoute = {
+    target: new BearerConnectionTarget({
+      environmentId: node.environmentId,
+      label: node.label,
+      connectionId,
+    }),
+    profile: Option.some(
+      new BearerConnectionProfile({
+        connectionId,
+        environmentId: node.environmentId,
+        label: node.label,
+        httpBaseUrl: `${secure ? "https" : "http"}://${path}`,
+        wsBaseUrl: `${secure ? "wss" : "ws"}://${path}`,
+        learned: true,
+        hubEnvironmentId: hub.environmentId,
+        ...(hub.credentialId === null ? { authorization: "cookie" as const } : {}),
+      }),
+    ),
+  };
+  const existing = routes.findIndex((candidate) => hubOfRoute(candidate) === hub.environmentId);
+  // Kept where the user dragged it.
+  if (existing === -1) return insertRoute(others, route, { aheadOfSameKind: true });
+  return routes.flatMap((candidate, index) =>
+    index === existing
+      ? [Equal.equals(candidate.profile, route.profile) ? candidate : route]
+      : hubOfRoute(candidate) === hub.environmentId
+        ? []
+        : [candidate],
+  );
 }
 
 export function isRelayLearnedRoute(route: ConnectionRoute): boolean {

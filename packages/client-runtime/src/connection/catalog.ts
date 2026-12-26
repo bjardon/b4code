@@ -24,7 +24,8 @@ export class BearerConnectionProfile extends Schema.TaggedClass<BearerConnection
     httpBaseUrl: Schema.String,
     wsBaseUrl: Schema.String,
     learned: Schema.optionalKey(Schema.Literal(true)),
-    authorization: Schema.optionalKey(Schema.Literal("t3-connect")),
+    /** "cookie" when this page's own origin forwards to the environment. */
+    authorization: Schema.optionalKey(Schema.Literals(["t3-connect", "cookie"])),
     /**
      * "tailscale" on a learned route the server found on its Tailscale
      * interface. A bare 100.64.0.0/10 address could belong to any VPN.
@@ -35,6 +36,8 @@ export class BearerConnectionProfile extends Schema.TaggedClass<BearerConnection
      * holds it for the signed-in account, so signing out or switching accounts removes it.
      */
     pairedOver: Schema.optionalKey(Schema.Literal("t3-connect")),
+    /** The control plane that forwards to this environment and whose sign-in the route uses. */
+    hubEnvironmentId: Schema.optionalKey(EnvironmentId),
   },
 ) {}
 

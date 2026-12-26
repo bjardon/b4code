@@ -18,6 +18,8 @@ import * as PlatformConnectionSource from "../platform/source.ts";
 import * as RelayEnvironmentDiscovery from "../relay/discovery.ts";
 import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
 import * as RpcSession from "../rpc/session.ts";
+import * as FleetHubs from "../hub/fleetHubs.ts";
+import { keepLocalRoute } from "../hub/localRoute.ts";
 
 const watchDiscoveredCompatibility = Effect.fn("connection.watchDiscoveredCompatibility")(
   function* () {
@@ -181,6 +183,8 @@ const adoptDiscoveredEnvironments = Effect.fn("connection.adoptDiscoveredEnviron
 export type ConnectionLayerOptions = RpcSession.RpcSessionOptions &
   RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorizationOptions & {
     readonly routeOrder?: ConnectionDriver.RouteOrder;
+    /** Where a server on this same machine answers, for a client that server does not serve. */
+    readonly localServerOrigin?: string;
   };
 
 export function layerWithOptions(options: ConnectionLayerOptions) {
@@ -209,6 +213,7 @@ export function layerWithOptions(options: ConnectionLayerOptions) {
     layerDiscovery,
     layerOnboarding,
     ConnectionResolver.layer,
+    FleetHubs.layer.pipe(Layer.provide(layerRegistry)),
   );
   const layerConnectionStartup = Layer.effectDiscard(
     Effect.gen(function* () {
@@ -216,6 +221,9 @@ export function layerWithOptions(options: ConnectionLayerOptions) {
       const platformSource = yield* PlatformConnectionSource.PlatformConnectionSource;
       yield* watchDiscoveredCompatibility().pipe(Effect.forkScoped);
       yield* registry.start;
+      if (options.localServerOrigin !== undefined) {
+        yield* keepLocalRoute(options.localServerOrigin).pipe(Effect.forkScoped);
+      }
       yield* wakeBackedOffDiscoveredEnvironments().pipe(Effect.forkScoped);
       // Platform environments are applied first, or this machine's own environment, which the
       // account also lists, would be saved as a T3 Connect one. An empty scan is a local backend

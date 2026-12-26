@@ -1,4 +1,4 @@
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { CommandId, EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
   ORCHESTRATION_V2_WS_METHODS,
@@ -20,6 +20,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 
 import * as EnvironmentRegistry from "../connection/registry.ts";
+import { FleetHubs } from "../hub/fleetHubs.ts";
 import { settleThread, snoozeThread, withCommandDispatch } from "../operations/commands.ts";
 import type {
   PendingThreadTriage,
@@ -142,12 +143,24 @@ const make = Effect.gen(function* () {
   const shells = yield* EnvironmentShells.EnvironmentShells;
   const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
   const random = yield* SecureRandom.SecureRandom;
+  const hubs = yield* Effect.serviceOption(FleetHubs);
   // Watches that outlive their command: each forgets an accepted update once the shell has it.
   const confirmations = yield* FiberSet.make();
   const lanes = new Map<string, { readonly semaphore: Semaphore.Semaphore; users: number }>();
   const pendingByEnvironment = yield* SubscriptionRef.make<
     ReadonlyMap<EnvironmentId, ReadonlyArray<PendingThreadUpdate>>
   >(new Map());
+
+  /** Ends once someone calls the command off while a control plane still holds it. */
+  const cancelledOnHub = (commandId: CommandId | undefined) =>
+    Option.isNone(hubs) || commandId === undefined
+      ? Effect.never
+      : SubscriptionRef.changes(hubs.value.state).pipe(
+          Stream.filter((state) =>
+            [...state.values()].some((hub) => hub.cancelledActions.has(commandId)),
+          ),
+          Stream.runHead,
+        );
 
   const updatePending = (
     environmentId: EnvironmentId,
@@ -212,7 +225,11 @@ const make = Effect.gen(function* () {
           }),
         ),
         Effect.andThen(
-          withCommandDispatch(effect, (session) => ({ session, history: shell.commandHistory })),
+          withCommandDispatch(effect, (session, commandId) => ({
+            session,
+            commandId,
+            history: shell.commandHistory,
+          })),
         ),
         Effect.ensuring(Fiber.interrupt(follower)),
       );
@@ -246,6 +263,7 @@ const make = Effect.gen(function* () {
           return false;
         }),
         Stream.runHead,
+        Effect.raceFirst(cancelledOnHub(dispatched?.commandId)),
         Effect.andThen(remove(accepted)),
         FiberSet.run(confirmations),
       );
