@@ -7,6 +7,7 @@ import type { M } from "gt-i18n";
 import { type MarkedText, resolveMarkedText } from "../errors/translatable.ts";
 import type { ConnectionCatalogEntry } from "./catalog.ts";
 import type { ConnectionTarget, SupervisorConnectionState } from "./model.ts";
+import { isHubBaseUrl } from "../environment/endpoint.ts";
 import { connectionRouteId, connectionRoutes, routeHttpBaseUrl } from "./routes.ts";
 
 export type EnvironmentConnectionPhase =
@@ -169,7 +170,9 @@ export function environmentMcpUrl(input: {
   );
   for (const route of connectedRoute ? [connectedRoute, ...routes] : routes) {
     const httpBaseUrl = routeHttpBaseUrl(route);
-    const mcpUrl = httpBaseUrl === null ? null : mcpUrlFromBase(httpBaseUrl);
+    // A control plane forwards clients, not agents.
+    const mcpUrl =
+      httpBaseUrl === null || isHubBaseUrl(httpBaseUrl) ? null : mcpUrlFromBase(httpBaseUrl);
     if (mcpUrl !== null) return mcpUrl;
   }
   return null;

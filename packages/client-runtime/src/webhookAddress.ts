@@ -3,6 +3,8 @@ import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
+import { isHubBaseUrl } from "./environment/endpoint.ts";
+
 export interface WebhookAddress {
   readonly address: string;
   readonly copyable: boolean;
@@ -22,6 +24,17 @@ export function webhookAddress(
       address: endpoint.path,
       copyable: false,
       note: resolve(msg("Link this environment to T3 Connect for a public URL.")),
+    };
+  }
+  if (isHubBaseUrl(httpBaseUrl)) {
+    return {
+      address: endpoint.path,
+      copyable: false,
+      note: resolve(
+        msg(
+          "The control plane does not pass webhooks on. Link this environment to T3 Connect for a public URL.",
+        ),
+      ),
     };
   }
   const url = new URL(endpoint.path, httpBaseUrl);

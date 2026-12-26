@@ -71,8 +71,15 @@ export function orderPinnedEnvironmentsFirst<T>(
 
 function orderedCatalogEntries(
   entries: ReadonlyMap<EnvironmentId, ConnectionCatalogEntry>,
+  roster: ReadonlyArray<EnvironmentId> = [],
 ): ReadonlyArray<readonly [EnvironmentId, ConnectionCatalogEntry]> {
-  return orderPinnedEnvironmentsFirst([...entries.entries()], ([, entry]) => entry.pinned === true);
+  const listed = roster.flatMap((id) => {
+    const entry = entries.get(id);
+    return entry === undefined ? [] : [[id, entry] as const];
+  });
+  const ids = new Set(roster);
+  const rest = [...entries.entries()].filter(([id]) => !ids.has(id));
+  return orderPinnedEnvironmentsFirst([...listed, ...rest], ([, entry]) => entry.pinned === true);
 }
 
 function sameConnection(
@@ -122,6 +129,8 @@ export function createEnvironmentPresentationAtoms<E>(input: {
     environmentId: EnvironmentId,
   ) => Atom.Atom<AsyncResult.AsyncResult<SupervisorConnectionState, E>>;
   readonly serverConfigValueAtom: (environmentId: EnvironmentId) => Atom.Atom<ServerConfig | null>;
+  /** A control plane's order, the same on every device, for the environments it lists. */
+  readonly rosterAtom?: Atom.Atom<ReadonlyArray<EnvironmentId>>;
 }) {
   const presentationAtom = Atom.family((environmentId: EnvironmentId) =>
     Atom.make((get) => {
@@ -177,7 +186,9 @@ export function createEnvironmentPresentationAtoms<E>(input: {
   let previous: ReadonlyMap<EnvironmentId, EnvironmentPresentation> = new Map();
   const presentationsAtom = Atom.make((get) => {
     const next = new Map<EnvironmentId, EnvironmentPresentation>();
-    for (const [environmentId] of orderedCatalogEntries(get(input.catalogValueAtom).entries)) {
+    const roster = input.rosterAtom === undefined ? undefined : get(input.rosterAtom);
+    const { entries } = get(input.catalogValueAtom);
+    for (const [environmentId] of orderedCatalogEntries(entries, roster)) {
       const presentation = get(presentationAtom(environmentId));
       if (presentation !== null) {
         next.set(environmentId, presentation);
@@ -314,11 +325,15 @@ export function createEnvironmentSummaryAtoms(input: {
   readonly presentationAtom: (
     environmentId: EnvironmentId,
   ) => Atom.Atom<EnvironmentPresentation | null>;
+  readonly rosterAtom?: Atom.Atom<ReadonlyArray<EnvironmentId>>;
 }) {
-  const environmentIdsAtom = Atom.make((get) => {
-    const next = orderedCatalogEntries(get(input.catalogValueAtom).entries).map(
-      ([environmentId]) => environmentId,
+  const orderedEntries = (get: Atom.AtomContext) =>
+    orderedCatalogEntries(
+      get(input.catalogValueAtom).entries,
+      input.rosterAtom === undefined ? undefined : get(input.rosterAtom),
     );
+  const environmentIdsAtom = Atom.make((get) => {
+    const next = orderedEntries(get).map(([environmentId]) => environmentId);
     const previous = Option.getOrNull(get.self<ReadonlyArray<EnvironmentId>>());
     return previous !== null &&
       previous.length === next.length &&
@@ -327,12 +342,10 @@ export function createEnvironmentSummaryAtoms(input: {
       : next;
   });
   const identitiesAtom = Atom.make((get) => {
-    const next = orderedCatalogEntries(get(input.catalogValueAtom).entries).map(
-      ([environmentId, entry]) => ({
-        environmentId,
-        label: entry.target.label,
-      }),
-    );
+    const next = orderedEntries(get).map(([environmentId, entry]) => ({
+      environmentId,
+      label: entry.target.label,
+    }));
     const previous = Option.getOrNull(
       get.self<ReadonlyArray<{ readonly environmentId: EnvironmentId; readonly label: string }>>(),
     );
@@ -372,7 +385,7 @@ export function createEnvironmentSummaryAtoms(input: {
   );
   const environmentsAtom = Atom.make((get) => {
     const next: Array<EnvironmentConnectionSummary> = [];
-    for (const [environmentId] of orderedCatalogEntries(get(input.catalogValueAtom).entries)) {
+    for (const [environmentId] of orderedEntries(get)) {
       const environment = get(environmentAtom(environmentId));
       if (environment !== null) next.push(environment);
     }

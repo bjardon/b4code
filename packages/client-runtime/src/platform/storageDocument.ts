@@ -181,18 +181,21 @@ export function registerConnectionInCatalog(
   }
 }
 
-/** Records the removal, so T3 Connect discovery does not add the environment back. */
+/**
+ * Records the removal, so T3 Connect discovery and a control plane do not add the environment
+ * back, unless it is `adoptable`.
+ */
 export function removeConnectionFromCatalog(
   document: ConnectionCatalogDocument,
   environmentId: EnvironmentId,
-  options?: { readonly preservePin?: boolean },
+  options?: { readonly preservePin?: boolean; readonly adoptable?: boolean },
 ): ConnectionCatalogDocument {
   const next = setRoutesInCatalog(document, environmentId, []);
   return {
     ...next,
     removedEnvironmentIds: [
       ...(next.removedEnvironmentIds ?? []).filter((id) => id !== environmentId),
-      environmentId,
+      ...(options?.adoptable === true ? [] : [environmentId]),
     ],
     remoteDpopTokens: removeCatalogValue(
       next.remoteDpopTokens,

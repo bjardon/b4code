@@ -33,6 +33,7 @@ import { mSource, msg, part as gtPart, plural, type M } from "gt-i18n";
 
 import type { ConnectionCatalogEntry } from "./connection/catalog.ts";
 import type { PreparedConnection } from "./connection/model.ts";
+import { isHubBaseUrl } from "./environment/endpoint.ts";
 import {
   addressLabelText,
   connectionRoutes,
@@ -611,7 +612,7 @@ export function connectedPairingEndpoints(
   const { prepared } = input;
   const reported = input.directEndpoints ?? [];
   const candidates = [
-    ...(prepared === null
+    ...(prepared === null || isHubBaseUrl(prepared.httpBaseUrl)
       ? []
       : [
           {

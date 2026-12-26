@@ -57,8 +57,11 @@ import {
   mergeLearnedRoutes,
   routesAfterRemoving,
   routesAfterSignOut,
+  hubOfRoute,
   routesWithLabel,
   upsertRoute,
+  withHubRoute,
+  type HubAccess,
   type ReportedEndpoint,
 } from "./routes.ts";
 
@@ -174,6 +177,23 @@ export class EnvironmentRegistry extends Context.Service<
     ) => Effect.Effect<
       Option.Option<ConnectionCatalogEntry>,
       Persistence.ConnectionPersistenceError
+    >;
+    /**
+     * Gives every environment in `nodes` its route through a control plane, saving those not
+     * saved yet, and takes that route from all others. An environment removed on this device
+     * stays removed, unless it is the one to `restore`. A `hub` without an address only takes
+     * routes away.
+     */
+    readonly reconcileHub: (
+      hub: HubAccess | { readonly environmentId: EnvironmentId },
+      nodes: ReadonlyArray<{ readonly environmentId: EnvironmentId; readonly label: string }>,
+      options?: { readonly restore: EnvironmentId },
+    ) => Effect.Effect<
+      void,
+      | Persistence.ConnectionPersistenceError
+      | ConnectionAttemptError
+      | EnvironmentNotRegisteredError
+      | PlatformEnvironmentRemovalError
     >;
     readonly removeRelayEnvironments: () => Effect.Effect<
       void,
@@ -1034,6 +1054,7 @@ export const make = Effect.gen(function* () {
   /** Callers hold its lease lock. */
   const removeLocked = Effect.fn("EnvironmentRegistry.removeLocked")(function* (
     environmentId: EnvironmentId,
+    options?: { readonly adoptable?: boolean },
   ) {
     if ((yield* Ref.get(platformEnvironmentIds)).has(environmentId)) {
       return yield* new PlatformEnvironmentRemovalError({
@@ -1043,7 +1064,7 @@ export const make = Effect.gen(function* () {
     const entry = yield* getEntry(environmentId);
 
     yield* pullRequestRoutingPermissions.forget(environmentId);
-    yield* registrations.remove(environmentId);
+    yield* registrations.remove(environmentId, options);
     yield* Ref.update(persistedEnvironmentIds, (current) => {
       const next = new Set(current);
       next.delete(environmentId);
@@ -1078,7 +1099,8 @@ export const make = Effect.gen(function* () {
             }),
           ),
         ),
-        ownedDataCleanup.clear(environmentId),
+        // Nobody chose to remove it, and its drafts are still good when a route to it returns.
+        options?.adoptable === true ? Effect.void : ownedDataCleanup.clear(environmentId),
       ],
       { concurrency: "unbounded", discard: true },
     );
@@ -1110,6 +1132,94 @@ export const make = Effect.gen(function* () {
   const allowInsecureRoutes =
     typeof globalThis.location === "undefined" || globalThis.location.protocol !== "https:";
 
+  /** Saves routes that borrow a credential without restarting the connection in use. */
+  const saveLearnedRoutesLocked = Effect.fn("EnvironmentRegistry.saveLearnedRoutesLocked")(
+    function* (entry: ConnectionCatalogEntry, routes: ReadonlyArray<ConnectionRoute>) {
+      const environmentId = entry.target.environmentId;
+      const next = entryWithRoutes(entry, routes);
+      const previousProfiles = new Map(
+        connectionRoutes(entry).map((route) => [
+          connectionRouteId(route.target),
+          Option.getOrNull(route.profile),
+        ]),
+      );
+      for (const route of routes) {
+        const profile = Option.getOrNull(route.profile);
+        if (profile === null || previousProfiles.get(connectionRouteId(route.target)) === profile) {
+          continue;
+        }
+        yield* profiles.put(profile);
+      }
+      yield* registrations.setRoutes(environmentId, persistedRoutes(next));
+      const lease = (yield* SubscriptionRef.get(serviceScopes)).get(environmentId);
+      if (lease !== undefined) {
+        yield* lease.supervisor.updateEntry?.(next) ?? Effect.void;
+        yield* SubscriptionRef.update(serviceScopes, (current) =>
+          new Map(current).set(environmentId, { ...lease, entry: next }),
+        );
+      }
+      yield* SubscriptionRef.update(entries, (current) =>
+        new Map(current).set(environmentId, next),
+      );
+      return next;
+    },
+  );
+
+  const reconcileHubNode = Effect.fn("EnvironmentRegistry.reconcileHubNode")(function* (
+    hub: HubAccess | { readonly environmentId: EnvironmentId },
+    environmentId: EnvironmentId,
+    node: { readonly environmentId: EnvironmentId; readonly label: string } | null,
+    restore: boolean,
+  ) {
+    if ((yield* Ref.get(platformEnvironmentIds)).has(environmentId)) return;
+    const entry = (yield* SubscriptionRef.get(entries)).get(environmentId);
+    if (entry === undefined) {
+      const [route] = withHubRoute([], hub, node);
+      if (route === undefined) return;
+      if (!restore && (yield* storage.listRemoved).includes(environmentId)) return;
+      const profile = Option.getOrNull(route.profile);
+      if (profile !== null) yield* profiles.put(profile);
+      const added: ConnectionCatalogEntry = { ...route, enabled: true };
+      yield* registrations.setRoutes(environmentId, persistedRoutes(added));
+      yield* Ref.update(persistedEnvironmentIds, (current) => new Set(current).add(environmentId));
+      return yield* installEntryLocked(added);
+    }
+    const saved = connectionRoutes(entry);
+    const routes = withHubRoute(saved, hub, node);
+    if (routes.length === 0) return yield* removeLocked(environmentId, { adoptable: true });
+    if (routes.length === saved.length && routes.every((route, index) => route === saved[index])) {
+      return;
+    }
+    // A connection in use through the control plane has to move off it.
+    if (node === null) return yield* replaceRoutesLocked(entry, routes);
+    yield* saveLearnedRoutesLocked(entry, routes);
+  });
+
+  const reconcileHub: EnvironmentRegistry["Service"]["reconcileHub"] = Effect.fn(
+    "EnvironmentRegistry.reconcileHub",
+  )(function* (hub, nodes, options) {
+    const wanted = new Map(nodes.map((node) => [node.environmentId, node]));
+    const routed = [...(yield* SubscriptionRef.get(entries)).values()].flatMap((entry) =>
+      connectionRoutes(entry).some((route) => hubOfRoute(route) === hub.environmentId)
+        ? [entry.target.environmentId]
+        : [],
+    );
+    yield* Effect.forEach(
+      new Set([...wanted.keys(), ...routed]),
+      (environmentId) =>
+        withLeaseLock(
+          environmentId,
+          reconcileHubNode(
+            hub,
+            environmentId,
+            wanted.get(environmentId) ?? null,
+            options?.restore === environmentId,
+          ).pipe(Effect.uninterruptible),
+        ),
+      { discard: true },
+    );
+  });
+
   /**
    * Learned routes reuse the active route's credential, so they do not revoke pull request routing
    * trust the way a newly paired address does.
@@ -1136,35 +1246,7 @@ export const make = Effect.gen(function* () {
           allowInsecure: allowInsecureRoutes,
         });
         if (routes === null) return Option.none<ConnectionCatalogEntry>();
-        const next = entryWithRoutes(entry, routes);
-        const previousProfiles = new Map(
-          connectionRoutes(entry).map((route) => [
-            connectionRouteId(route.target),
-            Option.getOrNull(route.profile),
-          ]),
-        );
-        for (const route of routes) {
-          const profile = Option.getOrNull(route.profile);
-          if (
-            profile === null ||
-            previousProfiles.get(connectionRouteId(route.target)) === profile
-          ) {
-            continue;
-          }
-          yield* profiles.put(profile);
-        }
-        yield* registrations.setRoutes(input.environmentId, persistedRoutes(next));
-        const lease = (yield* SubscriptionRef.get(serviceScopes)).get(input.environmentId);
-        if (lease !== undefined) {
-          yield* lease.supervisor.updateEntry?.(next) ?? Effect.void;
-          yield* SubscriptionRef.update(serviceScopes, (current) =>
-            new Map(current).set(input.environmentId, { ...lease, entry: next }),
-          );
-        }
-        yield* SubscriptionRef.update(entries, (current) =>
-          new Map(current).set(input.environmentId, next),
-        );
-        return Option.some(next);
+        return Option.some(yield* saveLearnedRoutesLocked(entry, routes));
       }).pipe(Effect.uninterruptible),
     ).pipe(
       Effect.tapError((error) =>
@@ -1521,6 +1603,7 @@ export const make = Effect.gen(function* () {
     removeRoute,
     reorderRoutes,
     followServerLabel,
+    reconcileHub,
     removeRelayEnvironments,
     retryNow,
     setEnabled,
