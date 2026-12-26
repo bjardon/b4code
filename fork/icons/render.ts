@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off - a maintainer tool with only Node built-ins.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console -- a maintainer tool with only Node built-ins.
 /**
  * Renders a fork/icons SVG (`node fork/icons/render.ts sticker`) into the PNG and
  * ICO files `deploy` copies over upstream's brand assets. Needs Chrome and ImageMagick.
