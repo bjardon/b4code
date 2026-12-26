@@ -1,5 +1,6 @@
 import { AssetCreateUrlInput } from "@t3tools/contracts/assets";
 import { BOAT_SANDBOX_WS_METHODS } from "@t3tools/contracts/boatSandbox";
+import { HUB_WS_METHODS } from "@t3tools/contracts/hub";
 import {
   authScopeRequiredResponse,
   AuthAccessReadScope,
@@ -113,6 +114,10 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.toolsAgentMcpServers]: AuthProvidersManageScope,
   [BOAT_SANDBOX_WS_METHODS.list]: AuthOrchestrationReadScope,
   [BOAT_SANDBOX_WS_METHODS.idleStop]: AuthOrchestrationReadScope,
+  [HUB_WS_METHODS.subscribe]: AuthOrchestrationReadScope,
+  // Whoever attaches answers this machine's requests to move its work, so it must be the hub.
+  [HUB_WS_METHODS.attach]: AuthEnvironmentMaintainScope,
+  [HUB_WS_METHODS.respond]: AuthEnvironmentMaintainScope,
   [WS_METHODS.peerLinksList]: AuthAccessReadScope,
   // Names only, so a client that reads threads can open a linked environment's.
   [WS_METHODS.peerLinksNames]: AuthOrchestrationReadScope,
@@ -344,7 +349,7 @@ const sendsProviderSignOutPrompt = (method: string, payload: unknown): boolean =
   }
 };
 
-const requiredScopesForRpcCall = (
+export const requiredScopesForRpcCall = (
   method: string,
   payload: unknown,
 ): ReadonlyArray<AuthEnvironmentScope> => {

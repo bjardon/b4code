@@ -1,5 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Runs the move scripts against real git repositories.
 import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -7,13 +8,19 @@ import * as NodePath from "node:path";
 import { describe, expect, it } from "@effect/vitest";
 
 import {
-  SNAPSHOT_SCRIPT,
+  BUNDLE_SCRIPT,
+  ENV_FILES_SCRIPT,
+  FIND_OR_CLONE_SCRIPT,
+  HAVES_SCRIPT,
+  RECEIVE_SCRIPT,
+  RECORD_SCRIPT,
   WORKTREE_SCRIPT,
   cloneUrl,
   movedThreadPrompt,
   sandboxModelSelection,
   writeMissingFilesScript,
 } from "./BoatWork.ts";
+import { commandLine } from "../hub/HubMachines.ts";
 
 const sh = (cwd: string, command: string, args: ReadonlyArray<string>, input?: string) =>
   NodeChildProcess.execFileSync(command, args, {
@@ -33,8 +40,27 @@ function tempDir() {
   return NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "b4-boat-"));
 }
 
+/** Runs the move as `moveThread` does, each script the way it runs on its machine. */
+function move(source: string, target: string, worktree: string) {
+  const run = (script: string, args: ReadonlyArray<string>) =>
+    sh(NodeOS.tmpdir(), "bash", ["-s", "--", ...args], script);
+  const [head = "", wip = "", branch = ""] = run(RECORD_SCRIPT, [source]).split("\n");
+  const id = wip.slice(0, 10);
+  const haves = run(HAVES_SCRIPT, [target]).split("\n");
+  const bundle = NodePath.join(NodePath.dirname(source), "bundle");
+  const send = commandLine({}, BUNDLE_SCRIPT, [source, id, ...haves]);
+  const receive = commandLine({}, RECEIVE_SCRIPT, [target, id]);
+  sh(NodeOS.tmpdir(), "bash", ["-c", `set -o pipefail; ${send} | tee '${bundle}' | ${receive}`]);
+  return {
+    branch: run(WORKTREE_SCRIPT, [target, worktree, branch, id]),
+    head,
+    id,
+    bundleBytes: NodeFS.statSync(bundle).size,
+  };
+}
+
 describe("moving a checkout", () => {
-  it("lands the branch with its uncommitted, untracked, and deleted files uncommitted", () => {
+  it("lands the branch with its staged, unstaged, untracked, and deleted files as they were", () => {
     const root = tempDir();
     const local = NodePath.join(root, "local");
     const remote = NodePath.join(root, "remote");
@@ -42,42 +68,33 @@ describe("moving a checkout", () => {
     sh(local, "git", ["init", "--quiet", "--initial-branch=main"]);
     NodeFS.writeFileSync(NodePath.join(local, "kept.txt"), "one\n");
     NodeFS.writeFileSync(NodePath.join(local, "gone.txt"), "bye\n");
+    NodeFS.writeFileSync(NodePath.join(local, "known.bin"), NodeCrypto.randomBytes(50_000));
     sh(local, "git", ["add", "."]);
     sh(local, "git", ["commit", "--quiet", "-m", "base"]);
     sh(root, "git", ["clone", "--quiet", local, remote]);
     sh(local, "git", ["checkout", "--quiet", "-b", "feature"]);
+    NodeFS.writeFileSync(NodePath.join(local, "kept.txt"), "one\nstaged\n");
+    NodeFS.writeFileSync(NodePath.join(local, ".gitignore"), "ignored.txt\n");
+    NodeFS.writeFileSync(NodePath.join(local, "ignored.txt"), "forced\n");
+    sh(local, "git", ["add", "kept.txt"]);
+    sh(local, "git", ["add", "--force", "ignored.txt"]);
     NodeFS.writeFileSync(NodePath.join(local, "kept.txt"), "one\ntwo\n");
     NodeFS.rmSync(NodePath.join(local, "gone.txt"));
     NodeFS.writeFileSync(NodePath.join(local, "new.txt"), "fresh\n");
     const statusBefore = sh(local, "git", ["status", "--porcelain"]);
 
-    const head = sh(local, "git", ["rev-parse", "HEAD"]);
-    const tree = sh(local, "sh", ["-c", SNAPSHOT_SCRIPT, "sh", NodePath.join(root, "index")]);
-    const wip = sh(local, "git", ["commit-tree", tree, "-p", head, "-m", "wip"]);
-    sh(local, "git", [
-      "push",
-      "--quiet",
-      remote,
-      `${head}:refs/b4/move/x/head`,
-      `${wip}:refs/b4/move/x/wip`,
-    ]);
     const worktree = NodePath.join(root, "worktrees", "feature");
-    const branch = sh(
-      root,
-      "bash",
-      ["-s", "--", remote, worktree, "feature", "x"],
-      WORKTREE_SCRIPT,
-    );
+    const { branch, bundleBytes } = move(local, remote, worktree);
 
     expect(branch).toBe("feature");
     expect(sh(local, "git", ["status", "--porcelain"])).toBe(statusBefore);
-    expect(sh(worktree, "git", ["status", "--porcelain"]).split("\n").toSorted()).toEqual([
-      " D gone.txt",
-      " M kept.txt",
-      "?? new.txt",
-    ]);
+    expect(sh(worktree, "git", ["status", "--porcelain"])).toBe(statusBefore);
+    expect(sh(worktree, "git", ["show", ":kept.txt"])).toBe("one\nstaged");
     expect(NodeFS.readFileSync(NodePath.join(worktree, "kept.txt"), "utf8")).toBe("one\ntwo\n");
-    expect(sh(remote, "git", ["for-each-ref", "refs/b4"])).toBe("");
+    expect(bundleBytes).toBeLessThan(10_000);
+    for (const checkout of [local, remote]) {
+      expect(sh(checkout, "git", ["for-each-ref", "refs/b4"])).toBe("");
+    }
   });
 
   it("keeps a sandbox branch that has moved on, under a new name", () => {
@@ -97,26 +114,25 @@ describe("moving a checkout", () => {
     sh(local, "git", ["checkout", "--quiet", "-b", "feature"]);
     sh(local, "git", ["commit", "--quiet", "--allow-empty", "-m", "mac work"]);
 
-    const head = sh(local, "git", ["rev-parse", "HEAD"]);
-    const tree = sh(local, "sh", ["-c", SNAPSHOT_SCRIPT, "sh", NodePath.join(root, "index")]);
-    const wip = sh(local, "git", ["commit-tree", tree, "-p", head, "-m", "wip"]);
-    sh(local, "git", [
-      "push",
-      "--quiet",
-      remote,
-      `${head}:refs/b4/move/y/head`,
-      `${wip}:refs/b4/move/y/wip`,
-    ]);
-    const branch = sh(
-      root,
-      "bash",
-      ["-s", "--", remote, NodePath.join(root, "wt"), "feature", "y"],
-      WORKTREE_SCRIPT,
-    );
+    const { branch, id, head } = move(local, remote, NodePath.join(root, "wt"));
 
-    expect(branch).toBe("feature-moved-y");
+    expect(branch).toBe(`feature-moved-${id}`);
     expect(sh(remote, "git", ["rev-parse", "feature"])).toBe(sandboxTip);
-    expect(sh(remote, "git", ["rev-parse", "feature-moved-y"])).toBe(head);
+    expect(sh(remote, "git", ["rev-parse", branch])).toBe(head);
+  });
+
+  it("reads the ignored env files of a checkout, odd names included", () => {
+    const root = tempDir();
+    sh(root, "git", ["init", "--quiet"]);
+    NodeFS.writeFileSync(NodePath.join(root, ".gitignore"), ".env*\nsecrets.txt\n");
+    NodeFS.mkdirSync(NodePath.join(root, "a b"));
+    NodeFS.writeFileSync(NodePath.join(root, "a b/.env.local"), "X='1'\n");
+    NodeFS.writeFileSync(NodePath.join(root, "secrets.txt"), "no");
+    const decode = (text: string) => Buffer.from(text, "base64").toString();
+    const listed = sh(root, "bash", ["-s", "--", root], ENV_FILES_SCRIPT);
+    expect(listed.split("\n").map((line) => line.split(" ").map(decode))).toEqual([
+      ["a b/.env.local", "X='1'\n"],
+    ]);
   });
 
   it("copies only files the target lacks", () => {
@@ -143,12 +159,43 @@ describe("moving a checkout", () => {
   });
 });
 
+describe("setting up a project", () => {
+  it("uses the repository's own checkout, and clones beside another of the same name", () => {
+    const home = tempDir();
+    const origins = ["mine", "theirs"].map((owner) => {
+      const origin = NodePath.join(home, owner, "app.git");
+      sh(home, "git", ["init", "--quiet", "--bare", origin]);
+      return origin;
+    });
+    const setUp = (url = "", ...known: ReadonlyArray<string>) =>
+      sh(
+        home,
+        "env",
+        [`HOME=${home}`, "bash", "-s", "--", url, "app", ...known],
+        FIND_OR_CLONE_SCRIPT,
+      ).split("\n");
+    const [mine, theirs] = origins;
+    const first = NodePath.join(home, "projects/app");
+    expect(setUp(mine)).toEqual(["cloned", first]);
+    expect(setUp(theirs)).toEqual(["cloned", `${first}-2`]);
+    expect(setUp(mine)).toEqual(["existing", first]);
+    expect(setUp(`${theirs}/`)).toEqual(["existing", `${first}-2`]);
+    // A fork's checkout knows the public repository too, but sending to it is not the same.
+    const project = NodePath.join(home, "elsewhere");
+    sh(home, "git", ["clone", "--quiet", origins[1] ?? "", project]);
+    sh(project, "git", ["remote", "add", "upstream", mine ?? ""]);
+    expect(setUp(mine, project)).toEqual(["existing", first]);
+    expect(setUp(theirs, "/gone", project)).toEqual(["existing", project]);
+  });
+});
+
 describe("cloneUrl", () => {
   it.each([
     ["git@github.com:bjardon/b4code.git", "https://github.com/bjardon/b4code.git"],
     ["ssh://git@github.com/bjardon/b4code", "https://github.com/bjardon/b4code.git"],
     ["https://github.com/bjardon/b4code.git", "https://github.com/bjardon/b4code.git"],
     ["git@gitlab.com:a/b.git", "git@gitlab.com:a/b.git"],
+    ["https://someone:token@github.com/a/b.git", "https://github.com/a/b.git"],
   ])("%s", (remote, expected) => {
     expect(cloneUrl(remote)).toBe(expected);
   });

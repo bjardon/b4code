@@ -118,7 +118,7 @@ import * as PeerForwarding from "./peer/PeerForwarding.ts";
 import * as BoatDatabaseGuard from "./boat/BoatDatabaseGuard.ts";
 import * as BoatIdleKeeper from "./boat/BoatIdleKeeper.ts";
 import * as BoatSandboxes from "./boat/BoatSandboxes.ts";
-import * as BoatWork from "./boat/BoatWork.ts";
+import * as HubLayer from "./hub/HubLayer.ts";
 import * as RemoteDelegation from "./peer/RemoteDelegation.ts";
 import * as PeerClientPairing from "./peer/PeerClientPairing.ts";
 import * as PeerClientPairingHttp from "./peer/http.ts";
@@ -1057,6 +1057,7 @@ const layerMakeRoutes = Layer.mergeAll(
     PreviewTunnel.routeLayer,
     ServerHttp.layerStaticAndDevRoute,
     Ws.layer,
+    HubLayer.layerRoutes,
     speechStreamRouteLayer,
     SpeechSynthesisStreams.speechSynthesisAudioRouteLayer,
   ),
@@ -1117,8 +1118,8 @@ const layerMakeRoutes = Layer.mergeAll(
     ),
   ),
   Layer.provide(PreviewBrowser.layer),
-  // b4-code: moves work to boat sandboxes over the links below.
-  Layer.provide(BoatWork.layer),
+  // b4-code: moves work between linked machines, and on a control plane forwards clients to them.
+  Layer.provide(HubLayer.layer),
   // Links to other environments, shared by clients (WebSocket) and agents (/mcp).
   Layer.provide(
     Layer.mergeAll(PeerForwarding.layer, PeerThreadRelay.layer, PeerClientPairing.layer).pipe(

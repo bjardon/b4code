@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
+import { pullRequestWatchTaskId } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { shellKeepsSandboxBusy } from "./BoatIdleKeeper.ts";
 import { makeBoatApi, sandboxLastActiveAt, sandboxPower, sandboxStoppedAt } from "./BoatApi.ts";
 
@@ -50,6 +51,7 @@ describe("sandboxPower", () => {
 });
 
 describe("shellKeepsSandboxBusy", () => {
+  const watch = pullRequestWatchTaskId({ host: "github.com", repository: "a/b", number: 1 });
   const request = { id: "r", kind: "approval", createdAt: null } as never;
   it.each([
     [{ activityRunStatus: "running" }, true],
@@ -57,14 +59,18 @@ describe("shellKeepsSandboxBusy", () => {
     [{ activityRunStatus: "waiting", pendingRuntimeRequest: null }, true],
     [{ activityRunStatus: "waiting", pendingRuntimeRequest: request }, false],
     [{ activityRunStatus: null }, false],
-    [{ activityRunStatus: null, pendingBackgroundTasks: [{}] }, true],
+    [{ activityRunStatus: null, pendingBackgroundTasks: [{ taskId: "build" }] }, true],
+    [{ activityRunStatus: null, pendingBackgroundTasks: [{ taskId: watch }] }, false],
   ] as const)("%j keeps it up: %s", (shell, busy) => {
     expect(
-      shellKeepsSandboxBusy({
-        pendingRuntimeRequest: null,
-        pendingBackgroundTasks: [],
-        ...shell,
-      } as Parameters<typeof shellKeepsSandboxBusy>[0]),
+      shellKeepsSandboxBusy(
+        {
+          pendingRuntimeRequest: null,
+          pendingBackgroundTasks: [],
+          ...shell,
+        } as Parameters<typeof shellKeepsSandboxBusy>[0],
+        true,
+      ),
     ).toBe(busy);
   });
 });

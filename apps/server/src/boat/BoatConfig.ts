@@ -1,5 +1,5 @@
 import { EnvironmentId, TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
-import { BoatSandboxError } from "@t3tools/contracts/boatSandbox";
+import { BOAT_MAX_AWAKE_MINUTES, BoatSandboxError } from "@t3tools/contracts/boatSandbox";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -33,11 +33,11 @@ const DEFAULT_IDLE_STOP_MINUTES = 20;
 
 /** Boat's deadline trails the idle stop, so this server's exact stop comes first. */
 export const BOAT_DEADLINE_MARGIN_MS = 2 * 60_000;
-/** boat's trial allows at most 2 hours. */
-export const BOAT_MAX_DEADLINE_SECONDS = 2 * 60 * 60;
+/** A sandbox that is never extended still stops within a day. */
+export const BOAT_MAX_DEADLINE_SECONDS = BOAT_MAX_AWAKE_MINUTES * 60;
 
 export const idleStopMinutes = (self: BoatSelfSandbox) =>
-  self.idleStopMinutes ?? DEFAULT_IDLE_STOP_MINUTES;
+  Math.min(self.idleStopMinutes ?? DEFAULT_IDLE_STOP_MINUTES, BOAT_MAX_AWAKE_MINUTES);
 
 export const BoatConfigFile = Schema.Struct({
   apiKey: TrimmedNonEmptyString,
