@@ -12709,7 +12709,6 @@
   "260100904e9d64a0": "Stop all anyway",
   "45fdbb8441eed2ab": ["Stop ", ["environment"]],
   "18600b36873c0a35": "Strona główna T3 Code",
-  "5afc832c2b411877": "Wrapped 2026",
   "aba2fe3ecdb4e1ed": [["count", "plural", { "few": [["count"], " załączniki"], "many": [["count"], " załączników"], "one": [["count"], " załącznik"], "other": [["count"], " załączników"] }]],
   "edb38fdc9f7c97fa": "Niewysłany szkic",
   "90a349d827d1dcf5": "Odrzuć szkic",

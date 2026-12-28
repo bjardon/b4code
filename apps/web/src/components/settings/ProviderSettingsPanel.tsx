@@ -256,11 +256,13 @@ function EnvironmentUnavailablePlaceholder({
 export function ProviderSettingsPanel({
   environmentId,
   instanceId,
+  onOpenInstance,
   projectIds,
 }: {
   readonly environmentId: EnvironmentId;
   /** The open provider, or undefined for the first one. */
   readonly instanceId: ProviderInstanceId | undefined;
+  readonly onOpenInstance?: (instanceId: ProviderInstanceId | null) => void;
   readonly projectIds: readonly ProjectId[];
 }) {
   const gt = useGT();
@@ -268,15 +270,17 @@ export function ProviderSettingsPanel({
   const { environments, isReady } = useEnvironments();
   const environment = environments.find((entry) => entry.environmentId === environmentId);
   const router = useRouter();
-  const openInstance = (next: ProviderInstanceId | null) => {
-    // A save can finish after the user left for another page.
-    if (router.state.location.pathname !== "/settings/providers") return;
-    void navigate({
-      search: (previous) => ({ ...previous, instanceId: next ?? undefined }),
-      replace: true,
-      resetScroll: false,
+  const openInstance =
+    onOpenInstance ??
+    ((next: ProviderInstanceId | null) => {
+      // A save can finish after the user left for another page.
+      if (router.state.location.pathname !== "/settings/providers") return;
+      void navigate({
+        search: (previous) => ({ ...previous, instanceId: next ?? undefined }),
+        replace: true,
+        resetScroll: false,
+      });
     });
-  };
   return (
     <SettingsPageContainer key={environmentId} className="@container/providers">
       {environment ? (

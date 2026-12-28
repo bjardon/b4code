@@ -4,7 +4,6 @@ import { Link, useRouter } from "@tanstack/react-router";
 
 import { isHomeDraftOpen } from "../../homeDraft";
 import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
-import { isHomeDraftOpen } from "../../homeDraft";
 import { cn } from "../../lib/utils";
 import { T3Wordmark } from "../T3Wordmark";
 import {

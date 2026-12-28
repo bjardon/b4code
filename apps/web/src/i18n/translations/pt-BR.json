@@ -11956,7 +11956,6 @@
   "260100904e9d64a0": "Stop all anyway",
   "45fdbb8441eed2ab": ["Stop ", ["environment"]],
   "18600b36873c0a35": "Início do T3 Code",
-  "5afc832c2b411877": "Wrapped 2026",
   "aba2fe3ecdb4e1ed": [["count", "plural", { "one": [["count"], " anexo"], "other": [["count"], " anexos"] }]],
   "edb38fdc9f7c97fa": "Rascunho não enviado",
   "90a349d827d1dcf5": "Descartar rascunho",

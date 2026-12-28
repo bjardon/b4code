@@ -1,6 +1,7 @@
 import { connectionStatusText } from "@t3tools/client-runtime/connection";
 import { isThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { resolveEnvironmentMachineKind } from "@t3tools/contracts/server";
 import { useAtomValue } from "@effect/atom-react";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -270,7 +271,10 @@ function EnvironmentSettingsTab({
       hideScopeSentence
     >
       {tab === "providers" ? (
-        <ProviderSettingsPanel environmentId={environment.environmentId} projectIds={[]} scoped />
+        <EnvironmentProvidersTab
+          key={environment.environmentId}
+          environmentId={environment.environmentId}
+        />
       ) : tab === "projects" ? (
         <>
           {scope.project === undefined ? null : (
@@ -297,6 +301,18 @@ function EnvironmentSettingsTab({
         <MaintenanceSettingsPanel />
       )}
     </SettingsScopeProvider>
+  );
+}
+
+function EnvironmentProvidersTab({ environmentId }: { environmentId: EnvironmentId }) {
+  const [instanceId, setInstanceId] = useState<ProviderInstanceId | undefined>(undefined);
+  return (
+    <ProviderSettingsPanel
+      environmentId={environmentId}
+      instanceId={instanceId}
+      onOpenInstance={(next) => setInstanceId(next ?? undefined)}
+      projectIds={[]}
+    />
   );
 }
 
