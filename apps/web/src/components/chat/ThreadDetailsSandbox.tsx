@@ -38,6 +38,8 @@ export function ThreadDetailsSandbox({ environmentId }: { readonly environmentId
     label,
     serverAnswering,
     error,
+    stopError,
+    wakesAfterStop,
     working,
     idleMinutes,
     stopsAt,
@@ -90,6 +92,13 @@ export function ThreadDetailsSandbox({ environmentId }: { readonly environmentId
   const tooltipBody = (
     <div className="flex flex-col gap-0.5">
       <span className="text-foreground">{tooltipTitle}</span>
+      {stopError !== null ? (
+        <span className="text-muted-foreground">
+          {power === "stopping"
+            ? gt`Boat is retrying the stop: ${{ reason: stopError }}`
+            : gt`The last stop failed: ${{ reason: stopError }}`}
+        </span>
+      ) : null}
       {power === "running" && serverAnswering ? (
         working > 0 ? (
           <>
@@ -120,6 +129,10 @@ export function ThreadDetailsSandbox({ environmentId }: { readonly environmentId
             ) : null}
           </>
         ) : null
+      ) : wakesAfterStop ? (
+        <span className="text-muted-foreground">
+          {gt`Still stopping, which can take a few minutes. It wakes as soon as that's done.`}
+        </span>
       ) : power === "waking" ||
         power === "starting" ||
         (power === "running" && !serverAnswering) ? (
@@ -127,7 +140,9 @@ export function ThreadDetailsSandbox({ environmentId }: { readonly environmentId
           {gt`Booting sandbox and starting the server. Usually ready in about a minute.`}
         </span>
       ) : power === "stopping" ? (
-        <span className="text-muted-foreground">{gt`Saving state and stopping the sandbox.`}</span>
+        <span className="text-muted-foreground">
+          {gt`Saving state and stopping the sandbox. Wake starts it again once that's done.`}
+        </span>
       ) : power === "failed" ? (
         <span className="text-muted-foreground">
           {error ?? gt`The sandbox failed on its last action. Click Wake to retry.`}

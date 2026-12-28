@@ -355,8 +355,12 @@ function EnvironmentSettingsTab({
         <div className="flex flex-col items-start gap-3">
           <p className="text-muted-foreground text-sm">
             {sandbox?.canWake
-              ? gt`${{ label: environment.label }} is off. Its settings live on the sandbox, so wake it to see and change them.`
-              : gt`Reconnect ${{ label: environment.label }} to change its settings.`}
+              ? sandbox.power === "stopping"
+                ? gt`${{ label: environment.label }} is stopping. Its settings live on the sandbox, so wake it to see and change them.`
+                : gt`${{ label: environment.label }} is off. Its settings live on the sandbox, so wake it to see and change them.`
+              : sandbox?.power === "waking"
+                ? gt`${{ label: environment.label }} is waking. Its settings show here once it's up.`
+                : gt`Reconnect ${{ label: environment.label }} to change its settings.`}
           </p>
           {sandbox?.canWake ? (
             <Button size="sm" variant="outline" onClick={sandbox.wake}>
@@ -454,6 +458,8 @@ function SandboxStatusRows({ environmentId }: { environmentId: EnvironmentId }) 
     label,
     serverAnswering,
     error,
+    stopError,
+    wakesAfterStop,
     working,
     idleMinutes,
     stopsAt,
@@ -482,23 +488,29 @@ function SandboxStatusRows({ environmentId }: { environmentId: EnvironmentId }) 
   const showStopConfirm = confirmingStop && canStop && working > 0;
 
   const statusDescription =
-    power === "running" && serverAnswering
-      ? working === 0
-        ? gt`Nothing running.`
-        : gt`${plural(
-            { count: working },
-            {
-              one: part`${{ count: working }} thread running.`,
-              other: part`${{ count: working }} threads running.`,
-            },
-          )}`
-      : power === "waking" || power === "starting" || (power === "running" && !serverAnswering)
-        ? gt`Booting sandbox and starting the server. Usually ready in about a minute.`
-        : power === "stopping"
-          ? gt`Saving state and stopping the sandbox.`
-          : power === "failed"
-            ? (error ?? gt`The sandbox failed on its last action.`)
-            : gt`Switched off to save runtime. Wake it or send a message to resume.`;
+    stopError !== null
+      ? power === "stopping"
+        ? gt`Boat is retrying the stop: ${{ reason: stopError }}`
+        : gt`The last stop failed: ${{ reason: stopError }}`
+      : wakesAfterStop
+        ? gt`Still stopping, which can take a few minutes. It wakes as soon as that's done.`
+        : power === "running" && serverAnswering
+          ? working === 0
+            ? gt`Nothing running.`
+            : gt`${plural(
+                { count: working },
+                {
+                  one: part`${{ count: working }} thread running.`,
+                  other: part`${{ count: working }} threads running.`,
+                },
+              )}`
+          : power === "waking" || power === "starting" || (power === "running" && !serverAnswering)
+            ? gt`Booting sandbox and starting the server. Usually ready in about a minute.`
+            : power === "stopping"
+              ? gt`Saving state and stopping the sandbox. Wake starts it again once that's done.`
+              : power === "failed"
+                ? (error ?? gt`The sandbox failed on its last action.`)
+                : gt`Switched off to save runtime. Wake it or send a message to resume.`;
 
   const sleepDescription =
     working > 0
@@ -530,7 +542,14 @@ function SandboxStatusRows({ environmentId }: { environmentId: EnvironmentId }) 
             <h3 className="truncate font-medium text-foreground text-sm">
               {gt({ context: "sandbox overview row title" })`Status`}
             </h3>
-            <p className="truncate text-muted-foreground text-xs">{statusDescription}</p>
+            <p
+              className={cn(
+                "text-muted-foreground text-xs",
+                stopError === null ? "truncate" : "wrap-anywhere",
+              )}
+            >
+              {statusDescription}
+            </p>
           </div>
           <div className="flex shrink-0 items-center gap-2.5">
             <span

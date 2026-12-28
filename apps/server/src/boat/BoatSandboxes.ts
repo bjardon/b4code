@@ -3,6 +3,7 @@ import {
   BoatSandboxError,
   type BoatExtendSleepResult,
   type BoatSandboxListResult,
+  type BoatSandboxPower,
   type BoatSandboxStatus,
 } from "@t3tools/contracts/boatSandbox";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
@@ -10,6 +11,7 @@ import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
+import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -27,6 +29,7 @@ import {
   sandboxError,
   sandboxLastActiveAt,
   sandboxPower,
+  sandboxStopError,
   sandboxStoppedAt,
   sandboxStopsAt,
 } from "./BoatApi.ts";
@@ -41,6 +44,8 @@ import {
 
 /** boat is ready in ~20 s and b4-code answers about a minute later; allow for a slow host. */
 const WAKE_TIMEOUT = "6 minutes";
+/** An exact stop saves for minutes, and boat retries a failing one for five before it gives up. */
+const STOP_TIMEOUT = "15 minutes";
 const POLL_INTERVAL = "2 seconds";
 /** A sandbox that answered this recently is not probed again before a forwarded call. */
 const ANSWERED_FRESH_MS = 30_000;
@@ -61,6 +66,10 @@ export class BoatSandboxes extends Context.Service<
     readonly stop: (
       environmentId: EnvironmentId,
     ) => Effect.Effect<BoatSandboxStatus, BoatSandboxError>;
+    /** What boat says now, or none when this server does not power `environmentId`. */
+    readonly power: (
+      environmentId: EnvironmentId,
+    ) => Effect.Effect<Option.Option<BoatSandboxPower>, BoatSandboxError>;
     /** Wakes `environmentId` when it is a sandbox this server powers; any other is left alone. */
     readonly ensureAwake: (environmentId: EnvironmentId) => Effect.Effect<void, BoatSandboxError>;
     readonly sandboxFor: (
@@ -90,6 +99,12 @@ const notManaged = (environmentId: EnvironmentId) =>
   new BoatSandboxError({
     message: `Environment ${environmentId} is not a boat sandbox this server powers. Add it with \`node fork/b4.ts boat configure\`.`,
   });
+
+const without = <A>(map: ReadonlyMap<string, A>, key: string): ReadonlyMap<string, A> => {
+  const next = new Map(map);
+  next.delete(key);
+  return next;
+};
 
 const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
@@ -158,12 +173,19 @@ const make = Effect.gen(function* () {
       Effect.timeout("4 seconds"),
       Effect.orElseSucceed(() => false),
     );
-    if (answered) {
-      const now = yield* Clock.currentTimeMillis;
-      yield* Ref.update(answeredAt, (map) => new Map(map).set(sandbox.environmentId, now));
-    }
     return answered;
   });
+
+  /** Only once boat was seen not to be stopping it, since calls go ahead on this for a while. */
+  const rememberAnswer = (environmentId: EnvironmentId) =>
+    Clock.currentTimeMillis.pipe(
+      Effect.flatMap((now) =>
+        Ref.update(answeredAt, (map) => new Map(map).set(environmentId, now)),
+      ),
+    );
+
+  const forgetAnswer = (environmentId: EnvironmentId) =>
+    Ref.update(answeredAt, (map) => without(map, environmentId));
 
   const statusOf = (
     sandbox: BoatManagedSandbox,
@@ -187,6 +209,7 @@ const make = Effect.gen(function* () {
   ) {
     const remote = yield* api.get(sandbox.id);
     const answering = sandboxPower(remote) === "running" ? yield* serverAnswers(sandbox) : false;
+    yield* answering ? rememberAnswer(sandbox.environmentId) : forgetAnswer(sandbox.environmentId);
     return statusOf(sandbox, remote, answering);
   });
 
@@ -206,15 +229,21 @@ const make = Effect.gen(function* () {
     read: Effect.Effect<A, BoatSandboxError>,
     done: (value: A) => boolean,
     what: string,
+    timeout: Duration.Input = WAKE_TIMEOUT,
   ) =>
     read.pipe(
+      // One unanswered request should not end a wait of minutes.
+      Effect.retry({ times: 5, schedule: Schedule.spaced(POLL_INTERVAL) }),
       Effect.repeat({ until: done, schedule: Schedule.spaced(POLL_INTERVAL) }),
       Effect.timeoutOrElse({
-        duration: WAKE_TIMEOUT,
+        duration: timeout,
         orElse: () =>
           Effect.fail(new BoatSandboxError({ message: `Timed out waiting for ${what}.` })),
       }),
     );
+
+  const stoppedAgain = (sandbox: BoatManagedSandbox) =>
+    new BoatSandboxError({ message: `${sandbox.label} was stopped again before it was up.` });
 
   const runWake = Effect.fn("BoatSandboxes.runWake")(function* (environmentId: EnvironmentId) {
     const { sandbox, api } = yield* require(environmentId);
@@ -226,6 +255,7 @@ const make = Effect.gen(function* () {
         api.get(sandbox.id),
         (next) => sandboxPower(next) !== "stopping",
         `${sandbox.label} to finish stopping`,
+        STOP_TIMEOUT,
       );
     }
     const power = sandboxPower(remote);
@@ -234,8 +264,11 @@ const make = Effect.gen(function* () {
         message: `${sandbox.label} is in boat's ${remote.state} state: ${sandboxError(remote) ?? "no reason given"}.`,
       });
     }
+    const stopFailed = sandboxStopError(remote) !== null;
     if (power === "stopped") yield* api.resume(sandbox.id);
-    if (power !== "running") {
+    // boat keeps trying to stop it after a failed stop, until it is resumed. It is up either way.
+    if (stopFailed) yield* api.resume(sandbox.id).pipe(Effect.ignore({ log: true }));
+    if (power !== "running" || stopFailed) {
       remote = yield* pollUntil(
         api.get(sandbox.id),
         (next) => sandboxPower(next) === "running" || sandboxPower(next) === "failed",
@@ -247,11 +280,16 @@ const make = Effect.gen(function* () {
         });
       }
     }
-    yield* pollUntil(
-      serverAnswers(sandbox),
-      (answered) => answered,
+    const up = yield* pollUntil(
+      Effect.all({ answered: serverAnswers(sandbox), remote: api.get(sandbox.id) }),
+      ({ answered, remote }) => answered || sandboxPower(remote) !== "running",
       `${sandbox.label}'s server to answer`,
     );
+    remote = up.remote;
+    if (sandboxPower(remote) !== "running") {
+      return yield* stoppedAgain(sandbox);
+    }
+    yield* rememberAnswer(environmentId);
     return statusOf(sandbox, remote, true);
   });
 
@@ -266,15 +304,16 @@ const make = Effect.gen(function* () {
     });
     if (pending === created) {
       yield* runWake(environmentId).pipe(
+        // A stop answers it early.
+        Effect.raceFirst(Deferred.await(created)),
         Effect.exit,
-        Effect.flatMap((exit) => Deferred.done(created, exit)),
-        Effect.ensuring(
-          Ref.update(wakes, (map) => {
-            const next = new Map(map);
-            next.delete(environmentId);
-            return next;
-          }),
+        // Before the answer, so whoever tries again on a failure does not get the same one.
+        Effect.tap(
+          Ref.update(wakes, (map) =>
+            map.get(environmentId) === created ? without(map, environmentId) : map,
+          ),
         ),
+        Effect.flatMap((exit) => Deferred.done(created, exit)),
         Effect.forkIn(scope),
       );
     }
@@ -289,15 +328,18 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const remote = yield* api.get(sandbox.id);
         if (sandboxPower(remote) !== "running" && sandboxPower(remote) !== "starting") return;
+        yield* forgetAnswer(environmentId);
+        // A wake asked for after this stop has to start the sandbox again, not share an older one.
+        const dropped = yield* Ref.modify(wakes, (map) => [
+          map.get(environmentId),
+          without(map, environmentId),
+        ]);
+        if (dropped !== undefined) yield* Deferred.fail(dropped, stoppedAgain(sandbox));
         yield* (yield* Ref.get(beforeStop))(environmentId);
         yield* api.stop(sandbox.id);
       }),
     );
-    yield* Ref.update(answeredAt, (map) => {
-      const next = new Map(map);
-      next.delete(environmentId);
-      return next;
-    });
+    yield* forgetAnswer(environmentId);
     return statusOf(sandbox, yield* api.get(sandbox.id), false);
   });
 
@@ -306,16 +348,40 @@ const make = Effect.gen(function* () {
   ) {
     const resolved = yield* resolve(environmentId);
     if (Option.isNone(resolved)) return;
+    if ((yield* Ref.get(wakes)).has(environmentId)) {
+      yield* wake(environmentId);
+      return;
+    }
     const last = (yield* Ref.get(answeredAt)).get(environmentId);
     if (last !== undefined && (yield* Clock.currentTimeMillis) - last < ANSWERED_FRESH_MS) return;
-    if (yield* serverAnswers(resolved.value.sandbox)) return;
-    yield* wake(environmentId);
+    const { sandbox, api } = resolved.value;
+    // Not while a stop is saving its last changes, when boat still calls it running.
+    const isUp = yield* stopping.withLock(
+      environmentId,
+      Effect.gen(function* () {
+        if (!(yield* serverAnswers(sandbox))) return false;
+        const remote = yield* api.get(sandbox.id).pipe(Effect.option);
+        // Nothing better to go by while boat is down, so ask it again before the next call.
+        if (Option.isNone(remote)) return true;
+        // It answers until it is frozen, and what it took by then could be lost.
+        if (sandboxPower(remote.value) !== "running") return false;
+        yield* rememberAnswer(environmentId);
+        return true;
+      }),
+    );
+    if (!isUp) yield* wake(environmentId);
   });
 
   return BoatSandboxes.of({
     list,
     wake,
     stop,
+    power: Effect.fn("BoatSandboxes.power")(function* (environmentId) {
+      const resolved = yield* resolve(environmentId);
+      if (Option.isNone(resolved)) return Option.none();
+      const { sandbox, api } = resolved.value;
+      return Option.some(sandboxPower(yield* api.get(sandbox.id)));
+    }),
     ensureAwake,
     sandboxFor: Effect.fn("BoatSandboxes.sandboxFor")(function* (environmentId) {
       return Option.map(yield* resolve(environmentId), ({ sandbox }) => sandbox);

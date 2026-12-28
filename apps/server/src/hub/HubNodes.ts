@@ -69,6 +69,10 @@ const LAST_DELIVERY_TIMEOUT = "5 seconds";
 const FLUSH_TIMEOUT = "13 seconds";
 const STOPPING_MS = 60_000;
 const STOP_SETTLE_MS = 8_000;
+/** How often boat is asked whether a machine that still answers is done stopping. */
+const STOP_RECHECK_MS = 15_000;
+/** Unanswered questions to boat before a machine that was stopping is tried all the same. */
+const STOP_BLIND_CHECKS = 60;
 /** How long a sandbox that just started gets to answer before the hub asks boat again. */
 const STARTING_MS = 60_000;
 const MIRROR_TICK = "5 seconds";
@@ -206,8 +210,8 @@ const make = Effect.gen(function* () {
   const nodesRef = yield* SubscriptionRef.make<ReadonlyMap<EnvironmentId, HubNode>>(new Map());
   const queueRef = yield* SubscriptionRef.make<ReadonlyArray<HubQueuedAction>>([]);
   const loops = yield* FiberMap.make<EnvironmentId, void, never>();
-  /** Wakes boat has not answered yet. */
-  const wakes = new Set<EnvironmentId>();
+  /** The wake boat has not answered yet. A stop takes it out, so the next one starts over. */
+  const wakes = new Map<EnvironmentId, symbol>();
   const locks = yield* KeyedLock.make<EnvironmentId>();
   /** One delivery at a time per machine, whoever started it, so the order holds. */
   const deliveryLocks = yield* KeyedLock.make<EnvironmentId>();
@@ -220,8 +224,10 @@ const make = Effect.gen(function* () {
   const flushes = new Map<EnvironmentId, Effect.Effect<void>>();
   const shells = new Map<EnvironmentId, Effect.Effect<Option.Option<MirrorShell>>>();
   const drops = new Map<EnvironmentId, Latch.Latch>();
-  /** A stopping sandbox answers until its last second, so it is left alone for a while. */
+  /** A stopping sandbox answers until its last second, so it is left alone until boat is asked. */
   const stoppingUntil = new Map<EnvironmentId, number>();
+  /** Stops that boat has not said are over. */
+  const openStops = new Set<EnvironmentId>();
   /** Sandboxes boat reports as started that the hub has not connected to since. */
   const startingUntil = new Map<EnvironmentId, number>();
   const deliveries = new Map<string, Set<Deferred.Deferred<EncodedExit>>>();
@@ -276,7 +282,12 @@ const make = Effect.gen(function* () {
 
   /** Under the lock deliveries are claimed with, so nothing on its way is taken for waiting. */
   const failWake = Effect.fn("HubNodes.failWake")(
-    function* (environmentId: EnvironmentId, message: string) {
+    function* (environmentId: EnvironmentId, wakeId: symbol, message: string) {
+      const now = yield* Clock.currentTimeMillis;
+      // A newer wake has taken over what waits, or has already brought it up.
+      if (wakes.get(environmentId) !== wakeId && isWaking(environmentId, now)) return;
+      // What is queued once this lets go of the lock needs a wake of its own.
+      wakes.delete(environmentId);
       // It came up all the same, so what waits for it is being delivered.
       if (connections.has(environmentId) && !stoppingUntil.has(environmentId)) return;
       yield* patchNode(environmentId, { status: "asleep", error: message });
@@ -295,6 +306,7 @@ const make = Effect.gen(function* () {
     (effect, environmentId) => locks.withLock(environmentId, effect),
   );
 
+  /** What queues something calls this under the same lock, so an older wake cannot fail it. */
   const wake: HubNodes["Service"]["wake"] = Effect.fn("HubNodes.wake")(function* (environmentId) {
     const node = getNode(environmentId);
     if (node === undefined || !node.wakeable || node.status === "live") return;
@@ -302,7 +314,8 @@ const make = Effect.gen(function* () {
     if (connections.has(environmentId) && !stoppingUntil.has(environmentId)) return;
     const now = yield* Clock.currentTimeMillis;
     if (isWaking(environmentId, now)) return;
-    wakes.add(environmentId);
+    const wakeId = Symbol();
+    wakes.set(environmentId, wakeId);
     yield* patchNode(environmentId, { status: "waking", error: null });
     // One that is stopping still answers, and what it got now could be lost with it.
     if (!stoppingUntil.has(environmentId)) yield* recheck(environmentId);
@@ -310,13 +323,19 @@ const make = Effect.gen(function* () {
       Effect.andThen(Clock.currentTimeMillis),
       Effect.tap((now) =>
         Effect.sync(() => {
+          if (wakes.get(environmentId) !== wakeId) return;
           stoppingUntil.delete(environmentId);
+          openStops.delete(environmentId);
           if (!connections.has(environmentId)) startingUntil.set(environmentId, now + STARTING_MS);
         }),
       ),
       Effect.andThen(recheck(environmentId)),
-      Effect.catch((error) => failWake(environmentId, error.message)),
-      Effect.ensuring(Effect.sync(() => wakes.delete(environmentId))),
+      Effect.catch((error) => failWake(environmentId, wakeId, error.message)),
+      Effect.ensuring(
+        Effect.sync(() => {
+          if (wakes.get(environmentId) === wakeId) wakes.delete(environmentId);
+        }),
+      ),
       Effect.forkIn(scope),
     );
   }, Effect.uninterruptible);
@@ -325,7 +344,7 @@ const make = Effect.gen(function* () {
   yield* sandboxes.beforeWakes(
     Effect.fnUntraced(function* (environmentId) {
       const stoppedAt = (stoppingUntil.get(environmentId) ?? 0) - STOPPING_MS;
-      if (getNode(environmentId)?.status !== "waking") yield* wake(environmentId);
+      yield* wake(environmentId);
       // A sandbox that is about to stop still looks up; asked now, it would not be started.
       yield* Effect.sleep(
         Math.max(0, stoppedAt + STOP_SETTLE_MS - (yield* Clock.currentTimeMillis)),
@@ -669,11 +688,12 @@ const make = Effect.gen(function* () {
   /** Saves a machine's last changes and stops relying on it, because it is about to go. */
   const standDown = Effect.fn("HubNodes.standDown")(
     function* (environmentId: EnvironmentId) {
-      if (!connections.has(environmentId)) return;
       const stopFrom = (now: number) =>
         Effect.sync(() => stoppingUntil.set(environmentId, now + STOPPING_MS));
+      wakes.delete(environmentId);
       // No delivery takes another action from here on, and the one under way gets to end.
       yield* locks.withLock(environmentId, Clock.currentTimeMillis.pipe(Effect.flatMap(stopFrom)));
+      if (!connections.has(environmentId)) return;
       yield* deliveryLocks
         .withLock(environmentId, Effect.void)
         .pipe(Effect.timeoutOption(LAST_DELIVERY_TIMEOUT));
@@ -721,6 +741,8 @@ const make = Effect.gen(function* () {
         (error) => new HubError({ message: `The hub could not connect: ${error.message}` }),
       ),
     );
+    // The stop began while this was connecting, too early for it to be dropped.
+    if (stoppingUntil.has(environmentId)) return;
     const dropped = Latch.makeUnsafe(false);
     drops.set(environmentId, dropped);
     connections.set(environmentId, connection);
@@ -742,13 +764,47 @@ const make = Effect.gen(function* () {
     yield* Effect.raceFirst(connection.closed, dropped.await);
   }, Effect.scoped);
 
+  /** Whether boat is stopping it, or none when boat does not say. */
+  const stoppingAtBoat = (environmentId: EnvironmentId) =>
+    getNode(environmentId)?.wakeable === true
+      ? sandboxes.power(environmentId).pipe(
+          Effect.map((power) => Option.getOrNull(power) === "stopping"),
+          Effect.option,
+        )
+      : Effect.succeedSome(false);
+
   const loop = Effect.fn("HubNodes.loop")(function* (environmentId: EnvironmentId) {
     const poke = pokeOf(environmentId);
+    let blindChecks = 0;
+    /** Where to connect, or none while the machine is away or on its way down. */
+    const findRoute = Effect.gen(function* () {
+      const until = stoppingUntil.get(environmentId);
+      if (until !== undefined && until > (yield* Clock.currentTimeMillis)) return Option.none();
+      if (until !== undefined) openStops.add(environmentId);
+      const route = yield* upstream.route(environmentId);
+      let stopping = false;
+      if (Option.isSome(route) || openStops.has(environmentId)) {
+        const answer = yield* stoppingAtBoat(environmentId);
+        blindChecks = Option.isNone(answer) ? blindChecks + 1 : 0;
+        stopping = Option.getOrElse(
+          answer,
+          () => openStops.has(environmentId) && blindChecks < STOP_BLIND_CHECKS,
+        );
+      }
+      // Another stop or a finished wake may have come in between.
+      if (stoppingUntil.get(environmentId) !== until) return Option.none();
+      if (!stopping) {
+        openStops.delete(environmentId);
+        stoppingUntil.delete(environmentId);
+        return route;
+      }
+      openStops.add(environmentId);
+      stoppingUntil.set(environmentId, (yield* Clock.currentTimeMillis) + STOP_RECHECK_MS);
+      return Option.none();
+    });
     for (;;) {
       poke.closeUnsafe();
-      const stopping = (stoppingUntil.get(environmentId) ?? 0) > (yield* Clock.currentTimeMillis);
-      if (!stopping) stoppingUntil.delete(environmentId);
-      const route = stopping ? Option.none() : yield* upstream.route(environmentId);
+      const route = yield* findRoute;
       if (Option.isSome(route)) {
         yield* session(environmentId, route.value).pipe(
           Effect.catch((error) => patchNode(environmentId, { error: error.message })),
@@ -856,6 +912,7 @@ const make = Effect.gen(function* () {
           for (const one of deliveries.get(action.id) ?? []) waiting.add(one);
           deliveries.delete(action.id);
           deliveries.set(underway.id, waiting);
+          if (action.wakes) yield* wake(action.environmentId);
           return true;
         }
         const replaced = earlier.filter(({ status }) => status !== "delivering");
@@ -869,6 +926,7 @@ const make = Effect.gen(function* () {
         for (const { id } of replaced) {
           yield* settle(id, dieExit("A newer request took its place."));
         }
+        if (action.wakes) yield* wake(action.environmentId);
         return true;
       }).pipe(
         Effect.catchTags({
@@ -879,7 +937,6 @@ const make = Effect.gen(function* () {
     );
     if (!queued) return false;
     yield* publishQueue;
-    if (action.wakes) yield* wake(action.environmentId);
     return true;
   });
 
@@ -927,11 +984,16 @@ const make = Effect.gen(function* () {
       environmentId,
       Effect.gen(function* () {
         yield* store.move(id, "failed", "queued", null).pipe(Effect.mapError(storageFailed));
-        return connections.get(environmentId);
+        if (getNode(environmentId)?.status === "live") {
+          const live = connections.get(environmentId);
+          if (live !== undefined) return live;
+        }
+        yield* wake(environmentId);
+        return undefined;
       }),
     );
     yield* publishQueue;
-    if (getNode(environmentId)?.status === "live" && connection !== undefined) {
+    if (connection !== undefined) {
       yield* deliverThenOpen(environmentId, connection).pipe(
         // A new connection puts back whatever this one still held.
         Effect.catch(() => dropConnection(environmentId)),
@@ -939,7 +1001,6 @@ const make = Effect.gen(function* () {
       );
       return;
     }
-    yield* wake(environmentId);
     yield* recheck(environmentId);
   });
 

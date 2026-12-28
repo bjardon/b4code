@@ -18,12 +18,16 @@ export const BoatApiSandbox = Schema.Struct({
   stoppedAt: Schema.optional(Schema.NullOr(Schema.String)),
   updatedAt: Schema.optional(Schema.NullOr(Schema.String)),
   ttlSeconds: Schema.optional(Schema.NullOr(Schema.Number)),
+  /** When its current machine started. Only sent when asked for. */
+  awakeSince: Schema.optional(Schema.NullOr(Schema.String)),
+  snapshotCompletedAt: Schema.optional(Schema.NullOr(Schema.String)),
   error: Schema.optional(Schema.NullOr(Schema.Unknown)),
   stop: Schema.optional(
     Schema.NullOr(
       Schema.Struct({
         status: Schema.optional(Schema.NullOr(Schema.String)),
         endedAt: Schema.optional(Schema.NullOr(Schema.String)),
+        error: Schema.optional(Schema.NullOr(Schema.String)),
       }),
     ),
   ),
@@ -51,6 +55,7 @@ export function sandboxPower(sandbox: BoatApiSandbox): BoatSandboxPower {
         ? "stopping"
         : "running";
     case "archiving":
+    case "stopping":
       return "stopping";
     case "archived":
     case "stopped":
@@ -88,7 +93,30 @@ export function sandboxLastActiveAt(sandbox: BoatApiSandbox): DateTime.Utc | nul
   return sandbox.updatedAt ? Option.getOrNull(DateTime.make(sandbox.updatedAt)) : null;
 }
 
+/**
+ * Why a stop the sandbox is still up from did not go through. boat keeps a failed stop on the
+ * sandbox after a later one succeeded, so one from before the current start no longer counts.
+ */
+export function sandboxStopError(sandbox: BoatApiSandbox): string | null {
+  const { stop } = sandbox;
+  const reason = stop?.error?.trim() || "boat gave no reason.";
+  const power = sandboxPower(sandbox);
+  if (power === "stopping") return stop?.status === "failing" ? reason : null;
+  if (power !== "running" || stop?.status !== "failed") return null;
+  const failedAt = toMillis(stop.endedAt);
+  const settledAt =
+    toMillis(sandbox.awakeSince) ??
+    Math.max(toMillis(sandbox.stoppedAt) ?? 0, toMillis(sandbox.snapshotCompletedAt) ?? 0);
+  return failedAt !== null && settledAt > failedAt ? null : reason;
+}
+
+const toMillis = (iso: string | null | undefined) =>
+  iso ? Option.getOrNull(Option.map(DateTime.make(iso), DateTime.toEpochMillis)) : null;
+
+/** While the sandbox is up this is a failed stop; otherwise why it is off or did not start. */
 export function sandboxError(sandbox: BoatApiSandbox): string | null {
+  const power = sandboxPower(sandbox);
+  if (power === "running" || power === "stopping") return sandboxStopError(sandbox);
   const error = sandbox.error;
   if (error === null || error === undefined) return null;
   if (typeof error === "string") return error;
@@ -140,7 +168,9 @@ export const makeBoatApi = Effect.fn("BoatApi.make")(function* (config: BoatConf
 
   return {
     get: (id: string) =>
-      send("GET", `/sandboxes/${encodeURIComponent(id)}`).pipe(Effect.flatMap(sandboxFrom)),
+      send("GET", `/sandboxes/${encodeURIComponent(id)}?include=awakeSince`).pipe(
+        Effect.flatMap(sandboxFrom),
+      ),
     resume: (id: string) =>
       send("POST", `/sandboxes/${encodeURIComponent(id)}/resume`, {}).pipe(Effect.asVoid),
     /**

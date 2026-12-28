@@ -1,5 +1,4 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { BoatSandboxPower as Power } from "@t3tools/contracts/boatSandbox";
 import * as DateTime from "effect/DateTime";
 import { PowerIcon, PowerOffIcon } from "lucide-react";
 import { useGT } from "gt-react";
@@ -11,6 +10,7 @@ import {
   useSandboxWakes,
   wakeSandbox,
 } from "../../state/boatSandboxes";
+import { canWakeSandbox, shownSandboxPower } from "../../state/boatSandboxes.logic";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
@@ -55,8 +55,13 @@ export function useSandboxPower(environmentId: EnvironmentId) {
   const waking = useSandboxWakes((state) => state.waking.has(environmentId));
   const stopping = useSandboxStops((state) => state.stopping.has(environmentId));
   if (sandbox === null) return null;
-  const power: Power | "waking" = waking ? "waking" : stopping ? "stopping" : sandbox.status.power;
-  const label = sandbox.status.label;
+  const { status } = sandbox;
+  const power = shownSandboxPower(status.power, { waking, stopping });
+  const wakesAfterStop = waking && status.power === "stopping";
+  /** boat reports an error on a sandbox that is up only for a stop that did not go through. */
+  const stopError =
+    !stopping && (power === "running" || power === "stopping") ? status.error : null;
+  const label = status.label;
 
   const wake = () => {
     void wakeSandbox(environmentId).catch((error: unknown) => {
@@ -78,13 +83,16 @@ export function useSandboxPower(environmentId: EnvironmentId) {
     }
   };
 
-  const text =
-    power === "waking" || power === "starting"
+  const text = wakesAfterStop
+    ? gt`Stopping, then waking…`
+    : power === "waking" || power === "starting"
       ? gt`Waking…`
       : power === "running"
-        ? sandbox.status.serverAnswering
-          ? gt`Sandbox on`
-          : gt`Sandbox starting…`
+        ? stopError !== null
+          ? gt`Stop failed`
+          : status.serverAnswering
+            ? gt`Sandbox on`
+            : gt`Sandbox starting…`
         : power === "stopping"
           ? gt`Stopping…`
           : power === "failed"
@@ -95,7 +103,9 @@ export function useSandboxPower(environmentId: EnvironmentId) {
     power,
     label,
     text,
-    canWake: power === "stopped" || power === "failed",
+    wakesAfterStop,
+    stopError,
+    canWake: canWakeSandbox(status.power, { waking, stopping }),
     canStop: power === "running",
     wake,
     stop,

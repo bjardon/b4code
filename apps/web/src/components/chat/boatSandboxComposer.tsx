@@ -26,6 +26,7 @@ export function useFleetComposerBanner(
   const gt = useGT();
   const messages = useMessages();
   const fleetNode = useFleetNode(environmentId);
+  const stopping = usePoweredSandbox(environmentId)?.status.power === "stopping";
   const throughHub = useReachedThroughHub(environmentId);
   if (environmentId === null || fleetNode === null) return null;
   const { node, queue } = fleetNode;
@@ -47,11 +48,15 @@ export function useFleetComposerBanner(
     waking: {
       icon: <PowerIcon />,
       title: gt`Waking ${{ environment: label }}…`,
-      description: gt`Messages you send now go out once it's up, in about a minute.`,
+      description: stopping
+        ? gt`It has to finish stopping first, which can take a few minutes. Messages you send now go out once it's up.`
+        : gt`Messages you send now go out once it's up, in about a minute.`,
     },
     asleep: {
       icon: <MoonIcon />,
-      title: gt`${{ environment: label }} is asleep`,
+      title: stopping
+        ? gt`${{ environment: label }} is stopping`
+        : gt`${{ environment: label }} is asleep`,
       description:
         saved === null
           ? gt`Send a message to wake it.`
@@ -99,6 +104,7 @@ export function useBoatSandboxComposerBanner(
   );
   if (environmentId === null || sandbox === null) return null;
   const label = sandbox.status.label;
+  const stopping = sandbox.status.power === "stopping";
   const starting = waking || sandbox.status.power === "starting";
   return {
     id: `boat-sandbox:${environmentId}`,
@@ -107,9 +113,13 @@ export function useBoatSandboxComposerBanner(
     icon: <PowerIcon />,
     title: starting
       ? gt`Waking ${{ environment: label }}…`
-      : gt`${{ environment: label }} is switched off`,
+      : stopping
+        ? gt`${{ environment: label }} is stopping`
+        : gt`${{ environment: label }} is switched off`,
     description: starting
-      ? gt`Messages you send now go out once it's up, in about a minute.`
+      ? stopping
+        ? gt`It has to finish stopping first, which can take a few minutes. Messages you send now go out once it's up.`
+        : gt`Messages you send now go out once it's up, in about a minute.`
       : gt`Send a message to wake it, or wake it now.`,
     actions: starting ? undefined : (
       <Button size="xs" variant="ghost" onClick={() => void wakeAndReport(environmentId)}>

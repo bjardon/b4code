@@ -6,7 +6,13 @@ import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import { pullRequestWatchTaskId } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { shellKeepsSandboxBusy } from "./BoatIdleKeeper.ts";
-import { makeBoatApi, sandboxLastActiveAt, sandboxPower, sandboxStoppedAt } from "./BoatApi.ts";
+import {
+  makeBoatApi,
+  sandboxError,
+  sandboxLastActiveAt,
+  sandboxPower,
+  sandboxStoppedAt,
+} from "./BoatApi.ts";
 
 describe("BoatApi.stop", () => {
   it.effect("asks boat for an exact stop", () =>
@@ -44,9 +50,45 @@ describe("sandboxPower", () => {
     [{ state: "ready", stop: { status: "pending" } }, "stopping"],
     [{ state: "ready", stop: { status: "completed" } }, "running"],
     [{ state: "archiving" }, "stopping"],
+    [{ state: "stopping" }, "stopping"],
+    [{ state: "ready", stop: { status: "failing" } }, "stopping"],
+    [{ state: "ready", stop: { status: "failed" } }, "running"],
     [{ state: "error" }, "failed"],
   ] as const)("%j is %s", (sandbox, power) => {
     expect(sandboxPower({ id: "bx_1", ...sandbox })).toBe(power);
+  });
+});
+
+describe("sandboxError", () => {
+  const failed = { status: "failed", endedAt: "2026-12-28T10:00:00.000Z", error: "disk full" };
+  const before = "2026-12-28T09:00:00.000Z";
+  const after = "2026-12-28T11:00:00.000Z";
+  it.each([
+    ["a failed stop it is still up from", { state: "idle", awakeSince: before, stop: failed }],
+    [
+      "a failed stop, although a later background save went through",
+      { state: "idle", awakeSince: before, snapshotCompletedAt: after, stop: failed },
+    ],
+    ["a failed stop, with no start time to compare", { state: "idle", stop: failed }],
+    [
+      "a stop boat is retrying",
+      { state: "ready", stop: { status: "failing", error: "disk full" } },
+    ],
+    ["a failed sandbox", { state: "error", error: "disk full", stop: failed }],
+  ])("reports %s", (_name, sandbox) => {
+    expect(sandboxError({ id: "bx_1", ...sandbox })).toBe("disk full");
+  });
+
+  it.each([
+    ["it started again", { state: "idle", awakeSince: after, stop: failed }],
+    ["a later stop succeeded", { state: "archived", stoppedAt: after, stop: failed }],
+    ["a later stop is running", { state: "archiving", awakeSince: before, stop: failed }],
+    ["it is starting", { state: "provisioning", stop: failed }],
+    ["a later save succeeded", { state: "idle", snapshotCompletedAt: after, stop: failed }],
+    ["it runs with an older error of its own", { state: "idle", error: "old" }],
+    ["the stop was called off", { state: "idle", stop: { ...failed, status: "superseded" } }],
+  ])("drops a failed stop once %s", (_name, sandbox) => {
+    expect(sandboxError({ id: "bx_1", ...sandbox })).toBeNull();
   });
 });
 

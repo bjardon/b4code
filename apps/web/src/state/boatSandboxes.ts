@@ -17,6 +17,7 @@ import { create } from "zustand";
 import { environmentCatalog, heldConnectionEnvironmentIdsAtom } from "../connection/catalog";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import { holdsSandboxConnection } from "./boatSandboxes.logic";
 import { fleetHubs, readFleetNodes } from "./fleetHubs";
 import { environmentPresentations } from "./presentation";
 
@@ -84,7 +85,10 @@ export const useSandboxWakes = create<{ readonly waking: ReadonlySet<Environment
   waking: new Set(),
 }));
 
+/** Woken sandboxes whose controller still lists them as they were before. */
 const awaitingWakeRefresh = new Map<EnvironmentId, () => void>();
+/** Wakes in flight whose sandbox already answers its controller again. */
+const answeredWakes = new Set<EnvironmentId>();
 let appliedHeld = new Set<EnvironmentId>();
 
 function clearAwaitingWakeRefresh(environmentId: EnvironmentId) {
@@ -100,13 +104,14 @@ function syncHeldSandboxConnections() {
   const nextHeld = new Set<EnvironmentId>();
   const forwarded = readFleetNodes();
   for (const [environmentId, { status }] of sandboxes) {
-    if (
-      (status.power === "stopped" || status.power === "stopping") &&
-      // The control plane answers for it while it is off.
-      !forwarded.has(environmentId) &&
-      !waking.has(environmentId) &&
-      !awaitingWakeRefresh.has(environmentId)
-    ) {
+    const wake =
+      answeredWakes.has(environmentId) || awaitingWakeRefresh.has(environmentId)
+        ? "answered"
+        : waking.has(environmentId)
+          ? "requested"
+          : "none";
+    // The control plane answers for it while it is off.
+    if (!forwarded.has(environmentId) && holdsSandboxConnection(status.power, wake)) {
       nextHeld.add(environmentId);
     }
   }
@@ -135,7 +140,7 @@ function syncHeldSandboxConnections() {
 
 /**
  * Holds connections to sandboxes whose controller reports them `stopped` or
- * `stopping`, releasing them on a wake or once power is something else or unknown.
+ * `stopping`, releasing them on a wake (after the stop, if one is under way) or once power is something else or unknown.
  */
 export function startBoatSandboxConnectionHold(): () => void {
   const unsubscribe = appAtomRegistry.subscribe(poweredSandboxesAtom, syncHeldSandboxConnections, {
@@ -233,6 +238,8 @@ export function wakeSandbox(environmentId: EnvironmentId): Promise<void> {
       );
     }
     woke = true;
+    answeredWakes.add(environmentId);
+    syncHeldSandboxConnections();
     await waitForConnection(environmentId);
   })().finally(() => {
     // Keep the hold off until the wake-triggered list refresh settles so a fast
@@ -246,6 +253,7 @@ export function wakeSandbox(environmentId: EnvironmentId): Promise<void> {
       awaitingWakeRefresh.set(environmentId, unsubscribe);
     }
     wakesInFlight.delete(environmentId);
+    answeredWakes.delete(environmentId);
     setWaking(environmentId, false);
   });
   wakesInFlight.set(environmentId, wake);

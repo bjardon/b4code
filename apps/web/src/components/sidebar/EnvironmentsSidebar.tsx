@@ -1,6 +1,7 @@
 import { connectionStatusText } from "@t3tools/client-runtime/connection";
 import { isThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { BoatSandboxPower } from "@t3tools/contracts/boatSandbox";
 import { resolveEnvironmentMachineKind } from "@t3tools/contracts/server";
 import { useAtomValue } from "@effect/atom-react";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
@@ -28,6 +29,11 @@ import {
   useSandboxWakes,
   wakeSandbox,
 } from "../../state/boatSandboxes";
+import {
+  canWakeSandbox,
+  type SandboxActions,
+  shownSandboxPower,
+} from "../../state/boatSandboxes.logic";
 import { useQuietThreadShells } from "../../state/entities";
 import { type EnvironmentPresentation, useEnvironments } from "../../state/environments";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -201,17 +207,19 @@ function SandboxesGroupHeader({
   const stopping = useSandboxStops((state) => state.stopping);
   const [confirmingStop, setConfirmingStop] = useState(false);
 
-  const powerOf = (environmentId: EnvironmentId) =>
-    waking.has(environmentId)
-      ? "waking"
-      : stopping.has(environmentId)
-        ? "stopping"
-        : sandboxes.get(environmentId)?.status.power;
-  const wakeable = rows.filter((row) => {
-    const power = powerOf(row.environmentId);
-    return power === "stopped" || power === "failed";
-  });
-  const stoppable = rows.filter((row) => powerOf(row.environmentId) === "running");
+  const rowsWhere = (
+    matches: (power: BoatSandboxPower, actions: SandboxActions) => boolean,
+  ): ReadonlyArray<EnvironmentPresentation> =>
+    rows.filter(({ environmentId }) => {
+      const power = sandboxes.get(environmentId)?.status.power;
+      const actions = {
+        waking: waking.has(environmentId),
+        stopping: stopping.has(environmentId),
+      };
+      return power !== undefined && matches(power, actions);
+    });
+  const wakeable = rowsWhere(canWakeSandbox);
+  const stoppable = rowsWhere((power, actions) => shownSandboxPower(power, actions) === "running");
   const working = stoppable.reduce(
     (total, row) => total + (workingByEnvironment.get(row.environmentId) ?? 0),
     0,
@@ -340,7 +348,10 @@ function EnvironmentSidebarRow({
     dotClassName =
       sandbox.power === "failed"
         ? "bg-destructive"
-        : power === "running" && status.serverAnswering && sandbox.power !== "waking"
+        : power === "running" &&
+            status.serverAnswering &&
+            sandbox.power !== "waking" &&
+            sandbox.stopError === null
           ? "bg-success"
           : power === "stopped"
             ? "bg-muted-foreground/40"

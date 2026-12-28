@@ -17,6 +17,7 @@
 - [x] Wrap-up deploys cover playbox's `bjardon` server (tailnet) while it's running and name it as skipped while it's stopped. The devbox units for `bjardon` and `synora` are disabled and get no deploys.
 - [x] Deploys and `doctor --all` cover boatbox's `synora` server (port 3775, tailnet), resuming the sandbox for a deploy when it's stopped
 - [x] boatbox sleeps unless used: B4 Code shows it on or off with Wake and Stop, a send to it wakes it, agents wake it through linked-environment tools, and it stops itself after an idle window (20 minutes unless changed on its environment page; its row counts down to the stop and shows the clock time on hover)
+- [~] Sandbox stops that take minutes: the control plane stays off a sandbox until boat is done stopping it, Wake works while one is stopping, and a stop boat gave up on shows why. Checked against a simulated boat, not yet seen with a real slow or failed stop.
 - [x] playbox gets boatbox's power controls (Wake and Stop, wake on send, agent wakes, stop after 20 idle minutes), with one boat key for every sandbox and `doctor --all` checking playbox
 - [x] Sandbox databases survive stops: every stop is exact (`/etc/boat-exact-stop` on playbox and boatbox), and a sandbox server backs its database up every half hour and restores the backup at boot if the database is damaged
 - [x] Moving threads and setting up projects across machines (dropped in favor of upstream's ThreadHandoff / AddProjectToMachineDialog)

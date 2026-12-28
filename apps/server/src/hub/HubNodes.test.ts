@@ -6,7 +6,7 @@ import {
   type AuthEnvironmentScope,
 } from "@t3tools/contracts/auth";
 import { ThreadId } from "@t3tools/contracts/baseSchemas";
-import { BoatSandboxError } from "@t3tools/contracts/boatSandbox";
+import { BoatSandboxError, type BoatSandboxPower } from "@t3tools/contracts/boatSandbox";
 import { HUB_NODE_AWAY_DEFECT } from "@t3tools/contracts/hub";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import type { PeerLinkSummary } from "@t3tools/contracts/peerLink";
@@ -24,6 +24,7 @@ import * as Predicate from "effect/Predicate";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
@@ -162,17 +163,20 @@ const layerServices = BoatSandboxes.layer.pipe(
 
 const setup = Effect.fn(function* (options: {
   readonly sandbox: boolean;
-  /** The machine comes up, and boat reports its start as failed once `report` is done. */
-  readonly startFails?: boolean;
+  /** Starts wait in `starts` for the test to answer for boat. */
+  readonly heldStarts?: boolean;
 }) {
   const served = yield* serveMachine;
   const up = yield* Ref.make(false);
-  const boatStart = {
+  const starts = yield* Queue.unbounded<{
     /** The hub's own wait for boat, which ends once the hub is done with the answer. */
-    waiting: yield* Deferred.make<Fiber.Fiber<unknown, unknown>>(),
-    report: yield* Deferred.make<void>(),
-  };
+    readonly waiting: Fiber.Fiber<unknown, unknown>;
+    readonly answer: Deferred.Deferred<void, BoatSandboxError>;
+  }>();
   const wakes = yield* Ref.make(0);
+  const boatPower = yield* Ref.make<BoatSandboxPower | "unreachable">("running");
+  /** One entry for each time the hub asked boat. */
+  const boatAsked = yield* Queue.unbounded<BoatSandboxPower | "unreachable">();
   let beforeStop: (id: typeof environmentId) => Effect.Effect<void> = () => Effect.void;
   const file = `${yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()}/hub.sqlite`;
   const context = yield* Layer.build(layerServices);
@@ -199,16 +203,26 @@ const setup = Effect.fn(function* (options: {
             ? Option.some({ id: "sbx", environmentId, label: "Box", url: served.url })
             : Option.none(),
         ),
+      power: () =>
+        Ref.get(boatPower).pipe(
+          Effect.tap((power) => Queue.offer(boatAsked, power)),
+          Effect.flatMap((power) =>
+            power === "unreachable"
+              ? Effect.fail(new BoatSandboxError({ message: "boat is down" }))
+              : Effect.succeedSome(power),
+          ),
+        ),
       wake: () =>
         Ref.update(wakes, (count) => count + 1).pipe(
-          Effect.andThen(Ref.set(up, true)),
           Effect.andThen(
-            options.startFails !== true
-              ? Effect.void
-              : Effect.withFiber((fiber) => Deferred.succeed(boatStart.waiting, fiber)).pipe(
-                  Effect.andThen(Deferred.await(boatStart.report)),
-                  Effect.andThen(new BoatSandboxError({ message: "boat timed out" })),
-                ),
+            options.heldStarts !== true
+              ? Ref.set(up, true)
+              : Effect.withFiber((waiting) => {
+                  const answer = Deferred.makeUnsafe<void, BoatSandboxError>();
+                  return Queue.offer(starts, { waiting, answer }).pipe(
+                    Effect.andThen(Deferred.await(answer)),
+                  );
+                }),
           ),
           Effect.as({
             environmentId,
@@ -302,7 +316,11 @@ const setup = Effect.fn(function* (options: {
     ...served,
     up,
     wakes,
-    boatStart,
+    boatPower,
+    boatAsked,
+    /** boat accepts the stop, and the machine answers until it is frozen. */
+    beginStop: Effect.suspend(() => beforeStop(environmentId)),
+    starts,
     file,
     start,
     stop: Effect.suspend(() => beforeStop(environmentId)).pipe(Effect.andThen(Ref.set(up, false))),
@@ -379,21 +397,108 @@ it.effect("wakes a sandbox for a message and delivers everything queued, in orde
 
 it.effect("keeps a machine that came up although boat says its start failed", () =>
   Effect.gen(function* () {
-    const box = yield* setup({ sandbox: true, startFails: true });
+    const box = yield* setup({ sandbox: true, heldStarts: true });
     const { nodes, ask } = yield* box.start;
     yield* ask(message("a"));
-    const waiting = yield* Deferred.await(box.boatStart.waiting);
+    const start = yield* Queue.take(box.starts);
+    yield* Ref.set(box.up, true);
     yield* nodes.recheck(environmentId);
     yield* nodes.awaitTurn(environmentId, true);
 
-    yield* Deferred.succeed(box.boatStart.report, undefined);
-    yield* Fiber.await(waiting);
+    yield* Deferred.fail(start.answer, new BoatSandboxError({ message: "boat timed out" }));
+    yield* Fiber.await(start.waiting);
     expect(Option.getOrThrow(yield* nodes.node(environmentId))).toMatchObject({
       status: "live",
       error: null,
     });
     expect(yield* Queue.takeAll(box.commands)).toEqual(["a"]);
     expect(yield* nodes.queue).toEqual([]);
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect("starts a machine again for a message sent after an earlier start was stopped", () =>
+  Effect.gen(function* () {
+    const box = yield* setup({ sandbox: true, heldStarts: true });
+    const { nodes, ask } = yield* box.start;
+    yield* ask(message("a"));
+    const first = yield* Queue.take(box.starts);
+    yield* box.stop;
+    yield* ask(message("b"));
+    const second = yield* Queue.take(box.starts);
+    yield* box.stop;
+    yield* ask(message("c"));
+    const third = yield* Queue.take(box.starts);
+
+    const stopped = new BoatSandboxError({ message: "stopped again" });
+    const statuses = nodes.queue.pipe(Effect.map((queue) => queue.map(({ status }) => status)));
+    yield* Deferred.fail(first.answer, stopped);
+    yield* Fiber.await(first.waiting);
+    expect(yield* statuses).toEqual(["queued", "queued", "queued"]);
+
+    // boat has started it, and the hub has yet to reach it.
+    yield* Deferred.succeed(third.answer, undefined);
+    yield* Fiber.await(third.waiting);
+    yield* Deferred.fail(second.answer, stopped);
+    yield* Fiber.await(second.waiting);
+    expect(yield* statuses).toEqual(["queued", "queued", "queued"]);
+
+    yield* Ref.set(box.up, true);
+    yield* nodes.recheck(environmentId);
+    yield* nodes.awaitTurn(environmentId, true);
+    expect(yield* Queue.takeAll(box.commands)).toEqual(["a", "b", "c"]);
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect("leaves a machine alone for as long as boat is stopping it", () =>
+  Effect.gen(function* () {
+    const box = yield* setup({ sandbox: true });
+    const { nodes } = yield* box.start;
+    const status = nodes.node(environmentId).pipe(Effect.map(Option.map((node) => node.status)));
+    expect(yield* status).toEqual(Option.some("asleep"));
+    yield* nodes.wake(environmentId);
+    yield* nodes.awaitTurn(environmentId, true);
+
+    yield* box.beginStop;
+    yield* Ref.set(box.boatPower, "stopping");
+    yield* Queue.clear(box.boatAsked);
+    yield* nodes.awaitTurn(environmentId, false);
+    yield* TestClock.adjust("59 seconds");
+    expect(yield* Queue.size(box.boatAsked)).toBe(0);
+    yield* TestClock.adjust("1 second");
+    for (let check = 0; check < 12; check += 1) {
+      yield* TestClock.adjust("15 seconds").pipe(Effect.forkScoped);
+      expect(yield* Queue.take(box.boatAsked)).toBe("stopping");
+      expect(yield* status).toEqual(Option.some("asleep"));
+    }
+
+    // boat gives up on the stop and leaves the sandbox running.
+    yield* Ref.set(box.boatPower, "running");
+    yield* TestClock.adjust("1 minute").pipe(Effect.forkScoped);
+    yield* nodes.awaitTurn(environmentId, true);
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect("does not connect to a machine that boat is stopping for someone else", () =>
+  Effect.gen(function* () {
+    const box = yield* setup({ sandbox: true });
+    yield* Ref.set(box.up, true);
+    yield* Ref.set(box.boatPower, "stopping");
+    const { nodes } = yield* box.start;
+    expect(yield* Queue.take(box.boatAsked)).toBe("stopping");
+    expect(Option.getOrThrow(yield* nodes.node(environmentId)).status).toBe("asleep");
+
+    // Without an answer from boat, a stop it reported before still counts, also after the machine
+    // missed a probe.
+    yield* Ref.set(box.boatPower, "unreachable");
+    yield* Ref.set(box.up, false);
+    yield* TestClock.adjust("20 seconds");
+    yield* Ref.set(box.up, true);
+    for (let check = 0; check < 60; check += 1) {
+      expect(Option.getOrThrow(yield* nodes.node(environmentId)).status).toBe("asleep");
+      yield* TestClock.adjust("15 seconds").pipe(Effect.forkScoped);
+      expect(yield* Queue.take(box.boatAsked)).toBe("unreachable");
+    }
+    yield* nodes.awaitTurn(environmentId, true);
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 

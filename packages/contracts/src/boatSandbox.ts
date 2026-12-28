@@ -30,7 +30,7 @@ export const BoatSandboxStatus = Schema.Struct({
   stoppedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   /** Last activity time reported by boat.dev while running, or null when unavailable. */
   lastActiveAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
-  /** boat's reason when `power` is `failed`. */
+  /** boat's reason when `power` is `failed`, or why the last stop failed while it is still up. */
   error: Schema.NullOr(Schema.String),
 });
 export type BoatSandboxStatus = typeof BoatSandboxStatus.Type;

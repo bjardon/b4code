@@ -32,11 +32,11 @@ type SandboxStateTone = "success" | "warning" | "error" | "muted" | null;
 function sandboxStatusDotClassName(
   power: BoatSandboxPower | "waking",
   serverAnswering: boolean,
-  sleepingSoon: boolean,
+  warn: boolean,
 ): string {
   if (power === "failed") return "bg-destructive";
   if (power === "running" && serverAnswering) {
-    return sleepingSoon ? "bg-warning" : "bg-success";
+    return warn ? "bg-warning" : "bg-success";
   }
   if (power === "stopped") return "bg-muted-foreground/45";
   return "bg-warning";
@@ -83,7 +83,7 @@ export function useSandboxStatus(environmentId: EnvironmentId) {
   if (sandbox === null) return null;
 
   const { status } = sandbox.sandbox;
-  const { power, label, canWake, canStop, wake, stop } = sandbox;
+  const { power, label, wakesAfterStop, stopError, canWake, canStop, wake, stop } = sandbox;
   const idleMinutes = connected ? AsyncResult.getOrElse(idleStopResult, () => null) : null;
   const nowMs = Date.parse(`${nowMinute}:00Z`);
   const stopsAt = canStop ? status.stopsAt : null;
@@ -92,15 +92,22 @@ export function useSandboxStatus(environmentId: EnvironmentId) {
   const remainingMinutes = remainingMs !== null ? Math.floor(remainingMs / 60_000) : null;
   const sleepingSoon =
     working === 0 && remainingMinutes !== null && remainingMinutes <= SLEEP_WARNING_MINUTES;
-  const dotClassName = sandboxStatusDotClassName(power, status.serverAnswering, sleepingSoon);
+  const dotClassName = sandboxStatusDotClassName(
+    power,
+    status.serverAnswering,
+    sleepingSoon || stopError !== null,
+  );
 
-  const statusText =
-    power === "waking" || power === "starting"
+  const statusText = wakesAfterStop
+    ? gt`Stopping, then waking…`
+    : power === "waking" || power === "starting"
       ? gt`Waking…`
       : power === "running"
-        ? status.serverAnswering
-          ? gt({ context: "sandbox power status" })`Running`
-          : gt`Starting…`
+        ? stopError !== null
+          ? gt`Stop failed`
+          : status.serverAnswering
+            ? gt({ context: "sandbox power status" })`Running`
+            : gt`Starting…`
         : power === "stopping"
           ? gt`Stopping…`
           : power === "failed"
@@ -112,7 +119,7 @@ export function useSandboxStatus(environmentId: EnvironmentId) {
       ? "error"
       : power === "stopped"
         ? "muted"
-        : power === "running" && status.serverAnswering
+        : power === "running" && status.serverAnswering && stopError === null
           ? null
           : "warning";
 
@@ -213,6 +220,8 @@ export function useSandboxStatus(environmentId: EnvironmentId) {
     label,
     serverAnswering: status.serverAnswering,
     error: status.error,
+    stopError,
+    wakesAfterStop,
     connected,
     working,
     idleMinutes,
