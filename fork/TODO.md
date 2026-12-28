@@ -24,10 +24,10 @@
 - [x] B4 Code has no back and forward: no arrows, swipes, or ⌘[ / ⌘] (the browser keeps its own)
 - [x] Sandbox threads show sandbox status, sleep countdown (clock time on hover), and Wake/Stop/extend (+30 min) controls in the Thread Details card (plus a status dot on the environment icon), and the environment Overview page shows sandbox status, sleep countdown with one-click +30 min extend, last active time, when it turned off, and live Machine load (CPU, memory, disk)
 - [x] Phone browsers show thread menus in the sidebar and chat header, with larger menu items for touch
-- [~] The control plane (`control` on the devbox): pair a phone or the Mac with it once and the whole fleet appears, with the same theme, layout, and saved views on both. Built and tested on branch `feat/control-plane-hub`, not yet on the live machines.
-- [~] Sleeping machines stay readable: thread lists, scheduled tasks, and recent transcripts come from the control plane while boatbox, playbox, or the Mac sleeps. Sends queue there, wake a sandbox or wait for the Mac, and can be cancelled from the environment's page. Not yet live.
-- [~] Model order, default models, snooze presets, and Labs switches are the same on every server. Not yet live.
-- [~] Links between servers renew themselves, so they no longer run out after 30 days. Not yet live.
-- [~] Threads and projects move between any two machines, not only from the Mac to a sandbox. Not yet live.
-- [~] A sleeping sandbox wakes for its scheduled tasks and for news on the pull requests its threads watch. Not yet live.
+- [x] The control plane (`control` on the devbox): pair a phone or the Mac with it once and the whole fleet appears, with the same theme, layout, and saved views on both. Live.
+- [~] Sleeping machines stay readable: thread lists, scheduled tasks, and recent transcripts come from the control plane while boatbox, playbox, or the Mac sleeps. Sends queue there, wake a sandbox or wait for the Mac, and can be cancelled from the environment's page. That includes a new thread in a new worktree, once the control plane has seen the machine awake. Live.
+- [~] Model order, default models, snooze presets, and Labs switches are the same on every server. Live, not yet checked on the real machines.
+- [~] Links between servers renew themselves, so they no longer run out after 30 days. Live, not yet checked on the real machines.
+- [~] Threads and projects move between any two machines, not only from the Mac to a sandbox. Live, not yet checked on the real machines.
+- [~] A sleeping sandbox wakes for its scheduled tasks and for news on the pull requests its threads watch. Live, not yet checked on the real machines.
 - [~] `deploy --all` and `doctor --all` cover the whole fleet from any machine. Not yet run against the live machines.
