@@ -42,7 +42,6 @@ import {
   layerLinkingEnvironment,
 } from "../peer/PeerLinks.testkit.ts";
 import * as ProcessRunner from "../processRunner.ts";
-import * as HubMachines from "./HubMachines.ts";
 import { applyShellItem, MIRROR_KEYS } from "./HubMirror.ts";
 import * as HubNodes from "./HubNodes.ts";
 import * as HubOffline from "./HubOffline.ts";
@@ -246,7 +245,6 @@ const setup = Effect.fn(function* (options: {
     HubNodes.layer.pipe(
       Layer.provideMerge(HubSettings.layer),
       Layer.provideMerge(HubStore.layer(file)),
-      Layer.provideMerge(HubMachines.layer),
       Layer.provideMerge(layerAround),
       Layer.provideMerge(Layer.succeedContext(context)),
       Layer.fresh,

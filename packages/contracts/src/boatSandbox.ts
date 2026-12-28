@@ -2,7 +2,7 @@ import * as Rpc from "effect/rpc/Rpc";
 import * as Schema from "effect/Schema";
 
 import { EnvironmentAuthorizationError } from "./auth.ts";
-import { EnvironmentId, ProjectId, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { EnvironmentId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 
 /**
  * A boat.dev sandbox that runs another environment's server. The server that
@@ -43,47 +43,6 @@ export type BoatSandboxListResult = typeof BoatSandboxListResult.Type;
 export const BoatSandboxTarget = Schema.Struct({ environmentId: EnvironmentId });
 export type BoatSandboxTarget = typeof BoatSandboxTarget.Type;
 
-/** The machine the work is on now; the environment that is asked when absent. */
-const sourceEnvironmentId = Schema.optionalKey(EnvironmentId);
-
-export const BoatSandboxMoveThreadInput = Schema.Struct({
-  sourceEnvironmentId,
-  /** A thread there, with a git checkout. */
-  threadId: ThreadId,
-  /** The environment to continue it in. */
-  environmentId: EnvironmentId,
-});
-export type BoatSandboxMoveThreadInput = typeof BoatSandboxMoveThreadInput.Type;
-
-export const BoatSandboxMoveThreadResult = Schema.Struct({
-  environmentId: EnvironmentId,
-  threadId: ThreadId,
-  projectId: ProjectId,
-  worktreePath: Schema.String,
-  branch: Schema.String,
-});
-export type BoatSandboxMoveThreadResult = typeof BoatSandboxMoveThreadResult.Type;
-
-export const BoatSandboxSetupProjectInput = Schema.Struct({
-  sourceEnvironmentId,
-  /** A project there whose checkout has an `origin` remote. */
-  projectId: ProjectId,
-  environmentId: EnvironmentId,
-});
-export type BoatSandboxSetupProjectInput = typeof BoatSandboxSetupProjectInput.Type;
-
-export const BoatSandboxSetupProjectResult = Schema.Struct({
-  environmentId: EnvironmentId,
-  projectId: ProjectId,
-  workspaceRoot: Schema.String,
-  /** False when the sandbox already had the project, so nothing was cloned. */
-  cloned: Schema.Boolean,
-  copiedFiles: Schema.Array(Schema.String),
-  /** The setup command that ran, or null when the project has none. */
-  setupCommand: Schema.NullOr(Schema.String),
-});
-export type BoatSandboxSetupProjectResult = typeof BoatSandboxSetupProjectResult.Type;
-
 /** The longest a sandbox may be told to stay up in one go, idle or not. */
 export const BOAT_MAX_AWAKE_MINUTES = 24 * 60;
 
@@ -119,8 +78,6 @@ export const BOAT_SANDBOX_WS_METHODS = {
   list: "boatSandboxes.list",
   wake: "boatSandboxes.wake",
   stop: "boatSandboxes.stop",
-  moveThread: "boatSandboxes.moveThread",
-  setupProject: "boatSandboxes.setupProject",
   idleStop: "boatSandboxes.idleStop",
   setIdleStop: "boatSandboxes.setIdleStop",
   extendSleep: "boatSandboxes.extendSleep",
@@ -143,16 +100,6 @@ export const BoatSandboxRpcs = [
   Rpc.make(BOAT_SANDBOX_WS_METHODS.stop, {
     payload: BoatSandboxTarget,
     success: BoatSandboxStatus,
-    error,
-  }),
-  Rpc.make(BOAT_SANDBOX_WS_METHODS.moveThread, {
-    payload: BoatSandboxMoveThreadInput,
-    success: BoatSandboxMoveThreadResult,
-    error,
-  }),
-  Rpc.make(BOAT_SANDBOX_WS_METHODS.setupProject, {
-    payload: BoatSandboxSetupProjectInput,
-    success: BoatSandboxSetupProjectResult,
     error,
   }),
   /** Asked of the sandbox's own server; null when this server is not a sandbox that stops itself. */

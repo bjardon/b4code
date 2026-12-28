@@ -6,7 +6,6 @@ import {
   HubAttachEvent,
   HubError,
   type HubNode,
-  type HubNodeRequest,
   HubNodeResponse,
   type HubQueuedAction,
 } from "@t3tools/contracts/hub";
@@ -57,7 +56,6 @@ import {
   withoutWebhooks,
 } from "./HubMirror.ts";
 import { connectRpc, type HubRpcConnection } from "./HubRpcClient.ts";
-import * as HubMachines from "./HubMachines.ts";
 import * as HubSettings from "./HubSettings.ts";
 import * as HubStore from "./HubStore.ts";
 import * as HubUpstream from "./HubUpstream.ts";
@@ -87,12 +85,6 @@ const REQUEST_TIMEOUT = "30 seconds";
 const DELIVERY_TIMEOUT = "10 minutes";
 
 export type NewAction = Omit<HubStore.StoredAction, "status" | "error" | "createdAt">;
-
-/** How a request from a machine to its hub is carried out; `HubWork` provides it. */
-export type NodeRequestHandler = (
-  environmentId: EnvironmentId,
-  request: HubNodeRequest,
-) => Effect.Effect<HubNodeResponse>;
 
 /**
  * One loop per linked machine. While the machine answers, it keeps a saved copy current; when it
@@ -133,7 +125,6 @@ export class HubNodes extends Context.Service<
     ) => Effect.Effect<EncodedExit, HubError>;
     /** Asks a machine now whether it still answers. */
     readonly recheck: (environmentId: EnvironmentId) => Effect.Effect<void>;
-    readonly handleRequests: (handler: NodeRequestHandler) => Effect.Effect<void>;
   }
 >()("t3/hub/HubNodes") {}
 
@@ -204,7 +195,6 @@ const make = Effect.gen(function* () {
   const upstream = yield* HubUpstream.HubUpstream;
   const links = yield* PeerLinks.PeerLinks;
   const sandboxes = yield* BoatSandboxes.BoatSandboxes;
-  const machines = yield* HubMachines.HubMachines;
   /** Opens once the links were read, so no client takes an unread list for an empty fleet. */
   const listed = yield* Latch.make();
   const settings = yield* HubSettings.HubSettings;
@@ -235,8 +225,6 @@ const make = Effect.gen(function* () {
   /** Sandboxes boat reports as started that the hub has not connected to since. */
   const startingUntil = new Map<EnvironmentId, number>();
   const deliveries = new Map<string, Set<Deferred.Deferred<EncodedExit>>>();
-  let requestHandler: NodeRequestHandler = () =>
-    Effect.succeed({ type: "failed", message: "This hub cannot move work between machines." });
 
   const getNode = (environmentId: EnvironmentId) =>
     SubscriptionRef.getUnsafe(nodesRef).get(environmentId);
@@ -599,26 +587,18 @@ const make = Effect.gen(function* () {
             store.saveRead(environmentId, MIRROR_KEYS.stream(tag), withoutWebhooks(value)),
           ),
         );
-    const reachable = [...SubscriptionRef.getUnsafe(nodesRef).values()]
-      .filter((node) => node.acceptsWork)
-      .map(({ environmentId, label }) => ({ environmentId, label }));
-    const hub = { environmentId: self, machines: reachable };
-    const answerNode = connection.stream(HUB_WS_METHODS.attach, hub).pipe(
+    const answerNode = connection.stream(HUB_WS_METHODS.attach, { environmentId: self }).pipe(
       Stream.runForEach((value) => {
         const event = Option.getOrUndefined(decodeAttachEvent(value));
-        if (event === undefined || event.type === "attached") return Effect.void;
-        const response =
-          event.type === "flush"
-            ? standDown(environmentId).pipe(Effect.as<HubNodeResponse>({ type: "flushed" }))
-            : requestHandler(environmentId, event.request);
-        return response.pipe(
-          Effect.flatMap((answer) =>
+        if (event === undefined || event.type !== "flush") return Effect.void;
+        return standDown(environmentId).pipe(
+          Effect.flatMap(() =>
             connection.request(HUB_WS_METHODS.respond, {
               id: event.id,
-              response: encodeResponse(answer),
+              response: encodeResponse({ type: "flushed" }),
             }),
           ),
-          Effect.andThen(event.type === "flush" ? dropConnection(environmentId) : Effect.void),
+          Effect.andThen(dropConnection(environmentId)),
           Effect.ignore,
           Effect.forkScoped,
         );
@@ -829,7 +809,6 @@ const make = Effect.gen(function* () {
         label: link.label,
         url: origins.get(link.environmentId) ?? link.urls.find(isOwnAddress) ?? null,
         wakeable,
-        acceptsWork: Option.isSome(yield* machines.host(link.environmentId)),
         linkExpiresAt: link.expiresAt,
       };
       return [link.environmentId, node] as const;
@@ -1033,13 +1012,6 @@ const make = Effect.gen(function* () {
         Stream.runDrain,
       ),
   );
-  const handleRequests: HubNodes["Service"]["handleRequests"] = Effect.fn(
-    "HubNodes.handleRequests",
-  )((handler) =>
-    Effect.sync(() => {
-      requestHandler = handler;
-    }),
-  );
 
   return HubNodes.of({
     nodes: listed.await.pipe(
@@ -1065,7 +1037,6 @@ const make = Effect.gen(function* () {
     shell: readShell,
     request,
     recheck,
-    handleRequests,
   });
 });
 

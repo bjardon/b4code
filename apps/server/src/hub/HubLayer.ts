@@ -5,7 +5,6 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 
-import * as BoatWork from "../boat/BoatWork.ts";
 import * as ServerConfig from "../config.ts";
 import * as HubAlarms from "./HubAlarms.ts";
 import * as HubAttachment from "./HubAttachment.ts";
@@ -48,9 +47,8 @@ const layerControlPlane = Layer.unwrap(
   ),
 );
 
-/** Moves between machines on every server, and what a control plane runs beside its routes. */
-export const layer = BoatWork.layer.pipe(
-  Layer.provideMerge(layerControlPlane),
+/** What a control plane runs beside its routes, plus attachment on every server. */
+export const layer = layerControlPlane.pipe(
   Layer.provideMerge(Layer.merge(HubAttachment.layer, HubMachines.layer)),
 );
 

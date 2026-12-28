@@ -323,17 +323,6 @@ const removeAll = (screen: Screen) =>
     button.textContent?.includes("Remove all entries"),
   )!;
 
-// A main checkout has no Remove button since its worktrees depend on it, so tests
-// that remove one checkout make both checkouts worktrees.
-function checkoutsAreWorktrees() {
-  state.projects = state.projects.map((project) => ({
-    ...project,
-    repositoryIdentity: project.repositoryIdentity
-      ? { ...project.repositoryIdentity, linkedWorktree: true }
-      : null,
-  }));
-}
-
 async function grant(id: EnvironmentId, result: SessionResult) {
   await act(async () => appAtomRegistry.set(state.sessions.get(id)!, result));
 }
@@ -417,7 +406,6 @@ describe("project settings permissions", () => {
 
   it("disables removal for a checkout whose project grant is missing", async () => {
     setup();
-    checkoutsAreWorktrees();
     await grant(remoteId, AsyncResult.success(session([])));
     await using screen = await mountPanel();
     expect(removeCheckout(screen, "/work/remote").disabled).toBe(true);
@@ -426,7 +414,6 @@ describe("project settings permissions", () => {
 
   it("removes a writable checkout while removal of the mixed group stays denied", async () => {
     setup();
-    checkoutsAreWorktrees();
     await grant(remoteId, AsyncResult.success(session([])));
     await using screen = await mountPanel();
     const initialHref = screen.router.state.location.href;
@@ -463,7 +450,6 @@ describe("project settings permissions", () => {
 
   it("moves a draft on the removed checkout to a remaining checkout of the group", async () => {
     setup();
-    checkoutsAreWorktrees();
     const draftId = DraftId.make("draft-handed-off");
     const [primaryProject, remoteProject] = state.projects;
     const drafts = useComposerDraftStore.getState();
@@ -615,12 +601,12 @@ describe("project settings scope", () => {
     ];
     await using screen = await mountSettings({ machine: primaryId });
 
-    await expect.element(page.getByRole("button", { name: "Configure Shared repo" })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: /^Shared repo/ })).toBeVisible();
     await expect
-      .element(page.getByRole("button", { name: "Configure Remote only" }))
+      .element(page.getByRole("button", { name: /^Remote only/ }))
       .not.toBeInTheDocument();
 
-    await userEvent.click(page.getByRole("button", { name: "Configure Shared repo" }));
+    await userEvent.click(page.getByRole("button", { name: /^Shared repo/ }));
     await vi.waitFor(() =>
       expect(screen.router.state.location.search).toEqual({
         project: projectKey(),

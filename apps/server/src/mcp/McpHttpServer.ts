@@ -2110,10 +2110,9 @@ export const layerMilestoneEvents = Layer.effectDiscard(
 );
 
 /** b4-code: outside layerTools too, and listed only on a server with a `boat.json`. */
-const layerBoatTools = BoatMcp.whenConfigured({
-  power: toolkitRegistration(BoatMcp.BoatPowerToolkit, BoatMcp.BoatPowerHandlers),
-  work: toolkitRegistration(BoatMcp.BoatWorkToolkit, BoatMcp.BoatWorkHandlers),
-});
+const layerBoatTools = BoatMcp.whenConfigured(
+  toolkitRegistration(BoatMcp.BoatPowerToolkit, BoatMcp.BoatPowerHandlers),
+);
 
 export const layer = layerMcpTransport(
   Layer.mergeAll(layerTools, layerToolSearch, layerMilestoneEvents, layerBoatTools).pipe(

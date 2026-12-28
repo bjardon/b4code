@@ -238,7 +238,6 @@ import {
   createCommandPaletteSearchState,
   type CommandPaletteGroup,
   resolveAddProjectEntry,
-  type AddProjectEntry,
   type AddProjectCloneFlow,
   type AddProjectEnvironmentOption,
   buildPaletteRemoteSourceReadiness,
@@ -627,11 +626,8 @@ function OpenCommandPaletteDialog(props: {
   const [browseGeneration, setBrowseGeneration] = useState(0);
   const [browseNavigation] = useState(createBrowseNavigationCoordinator);
   const [pendingBrowseItemValue, setPendingBrowseItemValue] = useState<string | null>(null);
-  const addProjectOptions =
-    props.openIntent?.kind === "add-project" ? props.openIntent.options : undefined;
-  const addProjectStaysOnPage = addProjectOptions?.stayOnPage === true;
   const [addProjectEnvironmentId, setAddProjectEnvironmentId] = useState<EnvironmentId | null>(
-    () => addProjectOptions?.environmentId ?? null,
+    null,
   );
   const [isPickingProjectFolder, setIsPickingProjectFolder] = useState(false);
   const [addProjectCloneFlow, setAddProjectCloneFlow] = useState<AddProjectCloneFlow | null>(null);
@@ -1476,10 +1472,10 @@ function OpenCommandPaletteDialog(props: {
     setOpen(false);
     void navigate({ to: "/settings/connections" });
   };
-  const addProjectEntry: AddProjectEntry =
-    addProjectOptions?.environmentId === undefined
-      ? resolveAddProjectEntry(addProjectEnvironmentOptions, defaultAddProjectEnvironmentId)
-      : { kind: "choose-source", environmentId: addProjectOptions.environmentId };
+  const addProjectEntry = resolveAddProjectEntry(
+    addProjectEnvironmentOptions,
+    defaultAddProjectEnvironmentId,
+  );
 
   const openAddProjectFlow = () => {
     switch (addProjectEntry.kind) {
@@ -2408,19 +2404,6 @@ function OpenCommandPaletteDialog(props: {
           reportProjectFailure(gt`Failed to unarchive project`, result, messages),
         );
       }
-      if (addProjectStaysOnPage) {
-        toastManager.add(
-          stackedThreadToast({
-            type: "info",
-            title:
-              existing.archivedAt != null
-                ? gt`Restored ${{ title: existing.title }}`
-                : gt`${{ title: existing.title }} is already a project`,
-          }),
-        );
-        closeProjectView();
-        return;
-      }
       if (await moveDraftToAddedProject(existing, router.latestLocation.pathname)) {
         closeProjectView();
         return;
@@ -2493,10 +2476,6 @@ function OpenCommandPaletteDialog(props: {
           }),
         );
       }
-      return;
-    }
-    if (addProjectStaysOnPage) {
-      closeProjectView();
       return;
     }
 
@@ -2621,9 +2600,7 @@ function OpenCommandPaletteDialog(props: {
           name: newProjectName,
           publishTo: newProjectPublishes ? newProjectPublishTarget : null,
         },
-        addProjectStaysOnPage
-          ? async () => {}
-          : (projectRef, project) => openSyncedProject(projectRef, project, projectOpen),
+        (projectRef, project) => openSyncedProject(projectRef, project, projectOpen),
       ),
     );
     newProjectSubmittingRef.current = false;

@@ -355,7 +355,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as PullRequestSyncReactor from "./orchestration-v2/PullRequestSyncReactor.ts";
 import * as SourceControlDiscovery from "./sourceControl/SourceControlDiscovery.ts";
 import * as BoatSandboxes from "./boat/BoatSandboxes.ts";
-import * as BoatWork from "./boat/BoatWork.ts";
 import * as HubRpcs from "./hub/HubRpcs.ts";
 import * as OtlpEndpointCheck from "./observability/OtlpEndpointCheck.ts";
 import * as TextGenerators from "./textGeneration/TextGenerators.ts";
@@ -3576,7 +3575,6 @@ const layerWsRpc = (
         const secretCheck = yield* SecretCheck.SecretCheck;
         const otlpEndpointCheck = yield* OtlpEndpointCheck.OtlpEndpointCheck;
         const boatSandboxes = yield* Effect.serviceOption(BoatSandboxes.BoatSandboxes);
-        const boatWork = yield* Effect.serviceOption(BoatWork.BoatWork);
         const hubHandlers = yield* HubRpcs.handlers;
         const boatUnavailable = Effect.fail(
           new BoatSandboxError({ message: "This server does not power boat sandboxes." }),
@@ -4523,16 +4521,6 @@ const layerWsRpc = (
               onNone: () => boatUnavailable,
               onSome: (service) => service.stop(environmentId),
             }),
-          [BOAT_SANDBOX_WS_METHODS.moveThread]: (input) =>
-            Option.match(boatWork, {
-              onNone: () => boatUnavailable,
-              onSome: (service) => service.moveThread(input),
-            }),
-          [BOAT_SANDBOX_WS_METHODS.setupProject]: (input) =>
-            Option.match(boatWork, {
-              onNone: () => boatUnavailable,
-              onSome: (service) => service.setupProject(input),
-            }),
           [BOAT_SANDBOX_WS_METHODS.idleStop]: (_input) =>
             Option.match(boatSandboxes, {
               onNone: () => Effect.succeed(null),
@@ -5385,10 +5373,6 @@ export const layer = Layer.unwrap(
       Option.match(yield* Effect.serviceOption(BoatSandboxes.BoatSandboxes), {
         onNone: () => Context.empty(),
         onSome: (service) => Context.make(BoatSandboxes.BoatSandboxes, service),
-      }),
-      Option.match(yield* Effect.serviceOption(BoatWork.BoatWork), {
-        onNone: () => Context.empty(),
-        onSome: (service) => Context.make(BoatWork.BoatWork, service),
       }),
     );
     const sql = yield* SqlClient.SqlClient;

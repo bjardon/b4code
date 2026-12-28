@@ -5,7 +5,7 @@
 - [x] B4 Code desktop app, client only, installed to `/Applications` by `deploy` alongside the official app
 - [~] Branding: the web UI and desktop app are named B4 Code, and the app icon, favicons, and splash logo are the B4 sticker, and the sidebar wordmark reads B4. UI copy still says T3 Code.
 - [x] Personal Claude, Codex, and Cursor are signed in on b4-code (Mac)
-- [x] Settings lists every project to add, configure, or remove, shows which environments and main checkouts each one is on, and a project's settings list its checkouts per environment with the main checkout first and worktrees removable
+- [x] Settings project list and per-environment checkouts (dropped in favor of upstream's ProjectsSettings / ProjectSettingsPanel)
 - [x] An environment's icon can take a color, saved on its server, and B4 Code and the browser show it wherever that environment's icon appears
 - [x] The Pull requests view lists a fork checkout's own pull requests (its `origin`), not its upstream's
 - [x] Every project shows the Open in button with its own server's editors, and Mac projects (server saved at `127.0.0.1`) open locally instead of over SSH
@@ -19,7 +19,7 @@
 - [x] boatbox sleeps unless used: B4 Code shows it on or off with Wake and Stop, a send to it wakes it, agents wake it through linked-environment tools, and it stops itself after an idle window (20 minutes unless changed on its environment page; its row counts down to the stop and shows the clock time on hover)
 - [x] playbox gets boatbox's power controls (Wake and Stop, wake on send, agent wakes, stop after 20 idle minutes), with one boat key for every sandbox and `doctor --all` checking playbox
 - [x] Sandbox databases survive stops: every stop is exact (`/etc/boat-exact-stop` on playbox and boatbox), and a sandbox server backs its database up every half hour and restores the backup at boot if the database is damaged
-- [x] Work moves from the Mac to boatbox: a thread with its branch and uncommitted changes, or a whole project with its env files and install
+- [x] Moving threads and setting up projects across machines (dropped in favor of upstream's ThreadHandoff / AddProjectToMachineDialog)
 - [~] The sidebar has tabs: Threads (the v2 inbox) and Environments, where every saved environment shows its status and sandboxes wake and stop from their row, or all at once from the Sandboxes heading's menu. Switching tabs leaves the open page alone. Clicking an environment opens its page: a status line (power, how long until a sandbox stops, threads running), an Overview with its connection and a sandbox's status, sleep countdown, Wake/Stop control, and idle window, and tabs that show Settings' Providers, Projects, Worktrees, Source control, Tools, Threads, Scheduled tasks, and Maintenance panels fixed to that environment. While the controller reports a sandbox off or stopping, the app stops dialing it, and no connection error or slow-request alert shows while one wakes or stops. Rows rename, recolor, and remove from a menu, and Add environment sits under the list. The Projects tab is still to come; Connections stays in Settings for routes, peer links, and access.
 - [x] B4 Code has no back and forward: no arrows, swipes, or ⌘[ / ⌘] (the browser keeps its own)
 - [x] Sandbox threads show sandbox status, sleep countdown (clock time on hover), and Wake/Stop/extend (+30 min) controls in the Thread Details card (plus a status dot on the environment icon), and the environment Overview page shows sandbox status, sleep countdown with one-click +30 min extend, last active time, when it turned off, and live Machine load (CPU, memory, disk)
@@ -28,6 +28,5 @@
 - [~] Sleeping machines stay readable: thread lists, scheduled tasks, and recent transcripts come from the control plane while boatbox, playbox, or the Mac sleeps. Sends queue there, wake a sandbox or wait for the Mac, and can be cancelled from the environment's page. That includes a new thread in a new worktree, once the control plane has seen the machine awake. Live.
 - [~] Model order, default models, snooze presets, and Labs switches are the same on every server. Live, not yet checked on the real machines.
 - [~] Links between servers renew themselves, so they no longer run out after 30 days. Live, not yet checked on the real machines.
-- [~] Threads and projects move between any two machines, not only from the Mac to a sandbox. Live, not yet checked on the real machines.
 - [~] A sleeping sandbox wakes for its scheduled tasks and for news on the pull requests its threads watch. Live, not yet checked on the real machines.
 - [~] `deploy --all` and `doctor --all` cover the whole fleet from any machine. Not yet run against the live machines.

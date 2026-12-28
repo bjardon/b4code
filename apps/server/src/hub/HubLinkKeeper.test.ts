@@ -105,7 +105,6 @@ const setup = Effect.fn(function* (options: { readonly extendsOnUse: boolean }) 
         ),
         Layer.merge(
           Layer.succeed(HubMachines.HubMachines, {
-            pipe: () => Effect.succeed(""),
             host: () =>
               Effect.succeedSome({
                 environmentId: box.environmentId,

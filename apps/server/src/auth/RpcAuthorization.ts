@@ -115,7 +115,7 @@ export const RPC_REQUIRED_SCOPES = {
   [BOAT_SANDBOX_WS_METHODS.list]: AuthOrchestrationReadScope,
   [BOAT_SANDBOX_WS_METHODS.idleStop]: AuthOrchestrationReadScope,
   [HUB_WS_METHODS.subscribe]: AuthOrchestrationReadScope,
-  // Whoever attaches answers this machine's requests to move its work, so it must be the hub.
+  // Whoever attaches flushes this machine before it stops, so it must be the hub.
   [HUB_WS_METHODS.attach]: AuthEnvironmentMaintainScope,
   [HUB_WS_METHODS.respond]: AuthEnvironmentMaintainScope,
   [WS_METHODS.peerLinksList]: AuthAccessReadScope,

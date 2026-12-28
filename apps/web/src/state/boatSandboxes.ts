@@ -42,14 +42,6 @@ export const boatSandboxEnvironment = {
     tag: BOAT_SANDBOX_WS_METHODS.stop,
     onSuccess: ({ environmentId }) => refreshList(environmentId),
   }),
-  moveThread: createEnvironmentRpcCommand(connectionAtomRuntime, {
-    label: "environment-data:boat-sandboxes:move-thread",
-    tag: BOAT_SANDBOX_WS_METHODS.moveThread,
-  }),
-  setupProject: createEnvironmentRpcCommand(connectionAtomRuntime, {
-    label: "environment-data:boat-sandboxes:setup-project",
-    tag: BOAT_SANDBOX_WS_METHODS.setupProject,
-  }),
 };
 
 /** A sandbox environment and the connected environment that powers it. */

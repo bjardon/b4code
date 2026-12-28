@@ -123,8 +123,6 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   // Powering a sandbox stops or starts every process on that machine, as an update does.
   [BOAT_SANDBOX_WS_METHODS.wake]: AuthEnvironmentMaintainScope,
   [BOAT_SANDBOX_WS_METHODS.stop]: AuthEnvironmentMaintainScope,
-  [BOAT_SANDBOX_WS_METHODS.moveThread]: AuthOrchestrationOperateScope,
-  [BOAT_SANDBOX_WS_METHODS.setupProject]: AuthOrchestrationOperateScope,
   [BOAT_SANDBOX_WS_METHODS.setIdleStop]: AuthSettingsWriteScope,
   [BOAT_SANDBOX_WS_METHODS.extendSleep]: AuthEnvironmentMaintainScope,
   [HUB_WS_METHODS.cancelQueued]: AuthOrchestrationOperateScope,

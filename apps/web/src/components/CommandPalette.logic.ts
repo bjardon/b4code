@@ -19,10 +19,7 @@ import {
   insertLead,
   threadSearchSubject,
 } from "@t3tools/client-runtime/state/thread-search";
-import type {
-  CommandPaletteAddProjectOptions,
-  CommandPaletteLinkedThreads,
-} from "../commandPaletteBus";
+import type { CommandPaletteLinkedThreads } from "../commandPaletteBus";
 import type { DraftId } from "../composerDraftStore";
 import type { ShortcutMatchContext } from "../keybindings";
 import {
@@ -102,7 +99,6 @@ export type CommandPaletteOpenIntent =
       readonly kind: "add-project";
       /** The draft a project is being picked for; one with user content moves to it. */
       readonly draftId?: DraftId;
-      readonly options?: CommandPaletteAddProjectOptions;
     }
   | {
       readonly kind: "search";
@@ -129,11 +125,7 @@ export type CommandPaletteUiAction =
       readonly query: string;
       readonly linkedThreads?: CommandPaletteLinkedThreads;
     }
-  | {
-      readonly _tag: "OpenAddProject";
-      readonly draftId?: DraftId;
-      readonly options?: CommandPaletteAddProjectOptions;
-    }
+  | { readonly _tag: "OpenAddProject"; readonly draftId?: DraftId }
   | { readonly _tag: "OpenNewThreadIn" }
   | { readonly _tag: "OpenWorkspaceFolder"; readonly target: WorkspaceFolderPickerTarget }
   | { readonly _tag: "OpenChangeTheme" }
@@ -197,7 +189,6 @@ export function reduceCommandPaletteUiState(
       return openWithIntent({
         kind: "add-project",
         ...(action.draftId ? { draftId: action.draftId } : {}),
-        ...(action.options ? { options: action.options } : {}),
       });
     case "OpenWorkspaceFolder":
       return openWithIntent({ kind: "change-workspace-folder", target: action.target });

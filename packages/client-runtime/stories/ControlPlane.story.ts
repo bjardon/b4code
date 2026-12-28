@@ -50,7 +50,6 @@ const node = (ref: HostRef, override: Partial<HubNode> = {}): HubNode => ({
   url: null,
   status: "live",
   wakeable: false,
-  acceptsWork: false,
   savedAt: DateTime.makeUnsafe(0),
   linkExpiresAt: DateTime.makeUnsafe(0),
   error: null,

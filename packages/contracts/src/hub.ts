@@ -10,12 +10,6 @@ import {
   ThreadId,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
-import {
-  BoatSandboxMoveThreadInput,
-  BoatSandboxMoveThreadResult,
-  BoatSandboxSetupProjectInput,
-  BoatSandboxSetupProjectResult,
-} from "./boatSandbox.ts";
 
 /**
  * A control plane: one always-on server that clients pair with once and that forwards them to
@@ -50,8 +44,6 @@ export const HubNode = Schema.Struct({
   status: HubNodeStatus,
   /** Whether the hub can start this machine itself. */
   wakeable: Schema.Boolean,
-  /** Whether the hub can move threads and set up projects there. */
-  acceptsWork: Schema.Boolean,
   /** When the saved copy was last known to match the machine; null before the first sync. */
   savedAt: Schema.NullOr(Schema.DateTimeUtc),
   /** When the hub's link to the machine ends unless it renews. */
@@ -117,25 +109,8 @@ export const HubPutWorkspaceInput = Schema.Struct({
 });
 export type HubPutWorkspaceInput = typeof HubPutWorkspaceInput.Type;
 
-/** What a machine asks of the hub attached to it, because only the hub reaches every machine. */
-export const HubNodeRequest = Schema.Union([
-  Schema.Struct({
-    type: Schema.Literal("move-thread"),
-    input: BoatSandboxMoveThreadInput,
-    /** The thread's own agent asked, so its running turn is the one moving it. */
-    fromOwnTurn: Schema.Boolean,
-  }),
-  Schema.Struct({ type: Schema.Literal("setup-project"), input: BoatSandboxSetupProjectInput }),
-]);
-export type HubNodeRequest = typeof HubNodeRequest.Type;
-
-export const HubMachine = Schema.Struct({ environmentId: EnvironmentId, label: Schema.String });
-export type HubMachine = typeof HubMachine.Type;
-
 export const HubNodeResponse = Schema.Union([
   Schema.Struct({ type: Schema.Literal("flushed") }),
-  Schema.Struct({ type: Schema.Literal("move-thread"), result: BoatSandboxMoveThreadResult }),
-  Schema.Struct({ type: Schema.Literal("setup-project"), result: BoatSandboxSetupProjectResult }),
   Schema.Struct({ type: Schema.Literal("failed"), message: Schema.String }),
 ]);
 export type HubNodeResponse = typeof HubNodeResponse.Type;
@@ -144,11 +119,6 @@ export const HubAttachEvent = Schema.Union([
   Schema.Struct({ type: Schema.Literal("attached") }),
   /** The machine is about to stop: save everything, then answer `flushed`. */
   Schema.Struct({ type: Schema.Literal("flush"), id: TrimmedNonEmptyString }),
-  Schema.Struct({
-    type: Schema.Literal("request"),
-    id: TrimmedNonEmptyString,
-    request: HubNodeRequest,
-  }),
 ]);
 export type HubAttachEvent = typeof HubAttachEvent.Type;
 
@@ -191,8 +161,6 @@ export const HubRpcs = [
   Rpc.make(HUB_WS_METHODS.attach, {
     payload: Schema.Struct({
       environmentId: EnvironmentId,
-      /** Where the hub can move work. */
-      machines: Schema.Array(HubMachine),
     }),
     success: HubAttachEvent,
     error,

@@ -78,7 +78,7 @@ node fork/b4.ts hub add "MacBook Air" --url https://<mac>.<tailnet>.ts.net --ssh
 node fork/b4.ts deploy
 ```
 
-`hub on` writes `~/.b4-code/hub.json`. `hub add` names a machine that isn't a boat sandbox and how to run git there, which moving work needs. Sandboxes come from `boat.json`. `hub off` and `hub remove <label>` undo them. `on` and `off` apply at the next restart, and machines apply at once. What the control plane saves is in `~/.b4-code/userdata/hub.sqlite`. Deleting that file loses queued actions, saved transcripts, and the synced workspace, but no thread.
+`hub on` writes `~/.b4-code/hub.json`. `hub add` names a machine that isn't a boat sandbox and its SSH target, which renewing expired links needs. Sandboxes come from `boat.json`. `hub off` and `hub remove <label>` undo them. `on` and `off` apply at the next restart, and machines apply at once. What the control plane saves is in `~/.b4-code/userdata/hub.sqlite`. Deleting that file loses queued actions, saved transcripts, and the synced workspace, but no thread.
 
 What it does:
 
@@ -106,15 +106,13 @@ node fork/b4.ts boat configure playbox --url https://playbox.<tailnet>.ts.net --
 
 Each run adds one sandbox. The controller's key has to cover all of them, so each run replaces it with a new key for every configured sandbox and revokes the old one. A sandbox that already has its own key keeps it, so a second controller doesn't disturb the first.
 
-It creates the two keys, writes `~/.b4-code/boat.json` on each machine (mode 600), and takes `--idle-minutes` to change the window. It also installs `b4-linger-<user>.service` on the sandbox. boat resumes onto a machine that booted before the disk arrived, so logind never sees the account's linger flag, and without the unit b4-code waits for the first SSH login to start. Deploy the controller afterwards so its agents list the sandbox tools. Turn on **Settings → Labs → Linked environments** on both servers and link the controller to boatbox: agents and the move below go through that link.
+It creates the two keys, writes `~/.b4-code/boat.json` on each machine (mode 600), and takes `--idle-minutes` to change the window. It also installs `b4-linger-<user>.service` on the sandbox. boat resumes onto a machine that booted before the disk arrived, so logind never sees the account's linger flag, and without the unit b4-code waits for the first SSH login to start. Deploy the controller afterwards so its agents list the sandbox tools. Turn on **Settings → Labs → Linked environments** on both servers and link the controller to boatbox so agent calls wake it.
 
 What it gives you:
 
 - **Power.** Settings → Connections shows boatbox as on or off, with Wake and Stop buttons. A wake takes about a minute and a half, until b4-code answers there.
 - **Wake on send.** Sending in a boatbox thread while it's off wakes it, and the message goes out once B4 Code reconnects. The composer says so instead of "offline".
-- **Agents.** Any linked-environment call from the controller's agents to boatbox wakes it first: `t3_thread_send`, `t3_thread_launch`, `delegate_task`, and the rest. Following up on a task already running there never wakes it. The controller's agents also get `t3_sandbox_power`. Agents on every machine the control plane links get `t3_sandbox_move_thread` and `t3_sandbox_setup_project`.
-- **Move a thread.** A thread's menu has **Move to boatbox**, from any machine to any other except the control plane itself. The control plane does the job, so it needs SSH to both ends. It snapshots the branch and its uncommitted and untracked files, copies them over SSH (never through `origin`), creates a worktree there with the changes still uncommitted, copies the checkout's `.env*`, `.envrc` and `.dev.vars` files, runs the project's worktree setup script or its lockfile's install, and starts a thread there whose first message carries the conversation. The checkout it came from stays as it was. A branch that already moved on the target is kept, and the move lands on `<branch>-moved-<id>`.
-- **Set up a project.** A project's menu has **Set up on boatbox**: it clones into `~/projects/<repo>`, registers the project, copies the env files, and installs dependencies on a fresh clone.
+- **Agents.** Any linked-environment call from the controller's agents to boatbox wakes it first: `t3_thread_send`, `t3_thread_launch`, `delegate_task`, and the rest. Following up on a task already running there never wakes it. The controller's agents also get `t3_sandbox_power`.
 
 `deploy` touches `~/.b4-code/boat-hold`, which counts as activity, so boatbox doesn't stop itself in the middle of a build.
 

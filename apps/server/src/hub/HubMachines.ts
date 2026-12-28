@@ -27,7 +27,7 @@ export interface MachineHost {
 
 type LongTimeout = "20 minutes";
 
-/** Shell access to the machines work moves between, this one included. */
+/** Shell access to linked machines, for SSH link recovery. */
 export class HubMachines extends Context.Service<
   HubMachines,
   {
@@ -41,36 +41,10 @@ export class HubMachines extends Context.Service<
       args: ReadonlyArray<string>,
       timeout?: LongTimeout,
     ) => Effect.Effect<string, HubError>;
-    /** Runs `producer` on one machine and `consumer` on another, reading its output. */
-    readonly pipe: (
-      what: string,
-      producer: {
-        readonly host: MachineHost;
-        readonly script: string;
-        readonly args: ReadonlyArray<string>;
-      },
-      consumer: {
-        readonly host: MachineHost;
-        readonly script: string;
-        readonly args: ReadonlyArray<string>;
-      },
-    ) => Effect.Effect<string, HubError>;
   }
 >()("t3/hub/HubMachines") {}
 
-export const shellQuote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
-
-/** One shell command that runs `script` on `host` with its own standard input left free. */
-export const commandLine = (
-  host: Pick<MachineHost, "ssh">,
-  script: string,
-  args: ReadonlyArray<string>,
-) => {
-  const command = ["bash", "-lc", script, "bash", ...args].map(shellQuote).join(" ");
-  return host.ssh === undefined
-    ? command
-    : ["ssh", ...SSH_OPTIONS, host.ssh, command].map(shellQuote).join(" ");
-};
+const shellQuote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
 
 const make = Effect.gen(function* () {
   const sandboxes = yield* BoatSandboxes.BoatSandboxes;
@@ -154,17 +128,6 @@ const make = Effect.gen(function* () {
             [...SSH_OPTIONS, host.ssh, `bash -l -s -- ${args.map(shellQuote).join(" ")}`],
             { stdin: script, ...(timeout === undefined ? {} : { timeout }) },
           ),
-    ),
-    pipe: Effect.fn("HubMachines.pipe")((what, producer, consumer) =>
-      run(
-        what,
-        "bash",
-        [
-          "-c",
-          `set -o pipefail; ${commandLine(producer.host, producer.script, producer.args)} | ${commandLine(consumer.host, consumer.script, consumer.args)}`,
-        ],
-        { timeout: "20 minutes" },
-      ),
     ),
   });
 });

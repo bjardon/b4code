@@ -24,7 +24,6 @@ export function preferOriginRepository(
       canonicalKey: origin.canonicalKey,
       locator: { source: "git-remote", remoteName: "origin", remoteUrl: origin.remoteUrl },
       ...(identity.rootPath === undefined ? {} : { rootPath: identity.rootPath }),
-      ...(identity.linkedWorktree === undefined ? {} : { linkedWorktree: identity.linkedWorktree }),
       ...(path ? { displayName: path } : {}),
       ...(provider === undefined ? {} : { provider }),
       ...(owner === undefined ? {} : { owner }),
