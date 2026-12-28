@@ -51,7 +51,10 @@ import {
   watchDirectoryEntry,
   watchDirectoryReplacements,
 } from "../../watchDirectoryReplacements.ts";
-import { makeManagedServerProvider } from "@t3tools/provider-core/server/managedProvider";
+import {
+  isFailedCheck,
+  makeManagedServerProvider,
+} from "@t3tools/provider-core/server/managedProvider";
 import * as ModelCatalog from "@t3tools/provider-core/server/ModelCatalog";
 import { applyCodexModelCatalog } from "../codexModelCatalog.ts";
 import type { ProviderDriver, ProviderInstance } from "@t3tools/provider-core/server/driver";
@@ -362,6 +365,7 @@ export const CodexDriver: ProviderDriver<
       streamSettings: snapshotSettings.streamSettings,
       haveSettingsChanged: haveProviderSnapshotSettingsChanged,
       refreshOnInterval: shouldRefreshCodexProviderOnInterval,
+      retryCheckSoon: isFailedCheck,
       initialSnapshot: (settings) =>
         Effect.zipWith(
           makePendingCodexProvider(settings.provider),

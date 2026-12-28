@@ -1,8 +1,11 @@
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 
 import { canonicalJson } from "./HubWire.ts";
+
+export const MIRRORED_BRANCHES = 100;
 
 /** Where each saved value of a machine lives in `HubStore`. */
 export const MIRROR_KEYS = {
@@ -17,6 +20,9 @@ export const MIRROR_KEYS = {
   history: (threadId: string, cursor: string) => `history:${threadId}:${cursor}`,
   /** The last value of a subscription that sends its whole state each time. */
   stream: (tag: string) => `stream-${tag}`,
+  /** The first page of a project's branches, asked for as the branch picker does. */
+  branches: (cwd: string) =>
+    `rpc:${WS_METHODS.vcsListRefs}:${canonicalJson({ cwd, limit: MIRRORED_BRANCHES })}`,
   rpc: (tag: string, payload: unknown) => `rpc:${tag}:${canonicalJson(payload)}`,
 } as const;
 

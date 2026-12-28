@@ -13,7 +13,7 @@ import {
   type AuthEnvironmentScope,
 } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { HUB_WS_METHODS } from "@t3tools/contracts/hub";
+import { HUB_NODE_AWAY_DEFECT, type HUB_WS_METHODS } from "@t3tools/contracts/hub";
 import {
   clientRpcRequiredScopes,
   type ClientGuardedRpcTag,
@@ -264,7 +264,21 @@ export const requestInSession = Effect.fn("EnvironmentRpc.request", { attributes
       environmentLabel: supervisor.target.label,
       method: tag,
     });
-    return yield* method(input).pipe(Effect.ensuring(completeObservation));
+    return yield* method(input).pipe(
+      // b4-code: the control plane answers for a machine that is away. To callers that is a lost
+      // connection, which they handle, and not a crash.
+      Effect.catchDefect((defect) =>
+        defect instanceof Error && defect.name === HUB_NODE_AWAY_DEFECT
+          ? Effect.fail(
+              new EnvironmentRpcUnavailableError({
+                environmentId: supervisor.target.environmentId,
+                message: defect.message,
+              }),
+            )
+          : Effect.die(defect),
+      ),
+      Effect.ensuring(completeObservation),
+    );
   },
 );
 

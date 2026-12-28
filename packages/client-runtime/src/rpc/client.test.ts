@@ -1,4 +1,5 @@
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { HUB_NODE_AWAY_DEFECT } from "@t3tools/contracts/hub";
 import type { RelayClientInstallProgressEvent } from "@t3tools/contracts/relayClient";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import type { ServerConfig, ServerLifecycleStreamEvent } from "@t3tools/contracts/server";
@@ -26,7 +27,7 @@ import {
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import * as RpcSession from "../rpc/session.ts";
 import type { WsRpcProtocolClient } from "../rpc/protocol.ts";
-import { runStream, subscribe, refreshVcsBranch } from "./client.ts";
+import { request, runStream, subscribe, refreshVcsBranch } from "./client.ts";
 
 const TARGET = new PrimaryConnectionTarget({
   environmentId: EnvironmentId.make("environment-1"),
@@ -83,6 +84,34 @@ const makeHarness = Effect.fn("TestEnvironmentRpc.makeHarness")(function* () {
 });
 
 describe("environment RPC", () => {
+  it.effect(
+    "fails, and does not crash, when the control plane answers for a machine that is away",
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* makeHarness();
+        const answer = (name: string) =>
+          SubscriptionRef.set(
+            harness.activeSession,
+            Option.some(
+              session({
+                [WS_METHODS.vcsListRefs]: () =>
+                  Effect.die(Object.assign(new Error("Box is asleep."), { name })),
+              } as unknown as WsRpcProtocolClient),
+            ),
+          );
+        const branches = request(WS_METHODS.vcsListRefs, { cwd: "/repo" }).pipe(
+          Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, harness.supervisor),
+        );
+        yield* answer(HUB_NODE_AWAY_DEFECT);
+        expect(yield* Effect.flip(branches)).toMatchObject({
+          _tag: "EnvironmentRpcUnavailableError",
+          message: "Box is asleep.",
+        });
+        yield* answer("TypeError");
+        expect(Cause.hasDies(yield* Effect.flip(Effect.sandbox(branches)))).toBe(true);
+      }),
+  );
+
   it.effect("binds finite streaming commands to one active session", () =>
     Effect.gen(function* () {
       const firstEvents = yield* Queue.unbounded<RelayClientInstallProgressEvent>();

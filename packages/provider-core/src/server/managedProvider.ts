@@ -66,6 +66,12 @@ function keepKnownLatestVersion(previous: ServerProvider, probed: ServerProvider
 }
 
 const FAILED_CHECK_RECHECK_DELAY = "30 seconds";
+/** For `retryCheckSoon`: a check that failed on an installed provider, as on a busy fresh start. */
+export const isFailedCheck = (provider: ServerProvider) =>
+  provider.enabled &&
+  provider.installed &&
+  provider.status === "error" &&
+  provider.auth.status !== "unauthenticated";
 // Bounds `provider.refresh` so a stalled or long-lived enrichment cannot wedge callers indefinitely.
 const ENRICHMENT_REFRESH_TIMEOUT = Duration.seconds(25);
 

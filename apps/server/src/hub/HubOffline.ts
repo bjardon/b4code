@@ -23,7 +23,14 @@ import { decodeMirrorShell, MIRROR_KEYS, type MirrorRow } from "./HubMirror.ts";
 import * as HubNodes from "./HubNodes.ts";
 import { SHARED_SETTINGS } from "./HubSettings.ts";
 import * as HubStore from "./HubStore.ts";
-import { dieExit, type EncodedExit, exitMessage, failExit, type RequestFrame } from "./HubWire.ts";
+import {
+  awayExit,
+  dieExit,
+  type EncodedExit,
+  exitMessage,
+  failExit,
+  type RequestFrame,
+} from "./HubWire.ts";
 
 /**
  * Reads worth keeping from what passes through the proxy, so the same question can be answered
@@ -223,6 +230,55 @@ const rootOf = (thread: MirrorRow | undefined) =>
     ? thread.lineage.rootThreadId
     : undefined;
 
+/**
+ * A provider check that failed, often because the machine was still starting, says nothing about
+ * the next start, and nobody can repeat it now. A missing program or sign-in still counts.
+ */
+const withoutFailedCheck = (provider: unknown): unknown => {
+  if (
+    !Predicate.isObject(provider) ||
+    !("status" in provider && provider.status === "error") ||
+    !("installed" in provider && provider.installed === true) ||
+    ("auth" in provider &&
+      Predicate.isObject(provider.auth) &&
+      "status" in provider.auth &&
+      provider.auth.status === "unauthenticated")
+  ) {
+    return provider;
+  }
+  return Object.fromEntries(
+    Object.entries({ ...provider, status: "ready" }).filter(([key]) => key !== "message"),
+  );
+};
+
+/** Answers any branch question from the page saved for the whole project. */
+const searchBranches = (saved: unknown, payload: ReadonlyMap<string, unknown>) => {
+  if (
+    payload.has("cursor") ||
+    !Predicate.isObject(saved) ||
+    !("refs" in saved) ||
+    !Array.isArray(saved.refs)
+  ) {
+    return Option.none();
+  }
+  const query = String(payload.get("query") ?? "").toLowerCase();
+  const kind = payload.get("refKind") ?? "all";
+  const refs = saved.refs.filter(
+    (ref: unknown) =>
+      Predicate.isObject(ref) &&
+      "name" in ref &&
+      String(ref.name).toLowerCase().includes(query) &&
+      (kind === "all" || (kind === "remote") === ("isRemote" in ref && ref.isRemote === true)),
+  );
+  const limit = payload.get("limit");
+  return Option.some({
+    ...saved,
+    refs: typeof limit === "number" ? refs.slice(0, limit) : refs,
+    nextCursor: null,
+    totalCount: refs.length,
+  });
+};
+
 export const offlineMessage = (node: HubNode) =>
   node.wakeable
     ? `${node.label} is asleep. Send something to it, or wake it, to use this.`
@@ -244,7 +300,13 @@ export const make = Effect.gen(function* () {
     return yield* Effect.map(DateTime.now, (now) =>
       Option.map(config, (value) =>
         Predicate.isObject(value) && "serverTime" in value
-          ? { ...value, serverTime: DateTime.formatIso(now) }
+          ? {
+              ...value,
+              serverTime: DateTime.formatIso(now),
+              ...("providers" in value && Array.isArray(value.providers)
+                ? { providers: value.providers.map(withoutFailedCheck) }
+                : {}),
+            }
           : value,
       ),
     );
@@ -302,7 +364,7 @@ export const make = Effect.gen(function* () {
     frame: RequestFrame,
   ): Effect.fn.Return<OfflineAnswer> {
     const { environmentId } = node;
-    const asleep = refuse(dieExit(offlineMessage(node)));
+    const asleep = refuse(awayExit(offlineMessage(node)));
     const payload = new Map<string, unknown>(
       Predicate.isObject(frame.payload) ? Object.entries(frame.payload) : [],
     );
@@ -344,7 +406,7 @@ export const make = Effect.gen(function* () {
         // The client's own copy is the only one there is.
         return payload.has("afterSequence")
           ? { type: "stream", values: [{ kind: "synchronized" }] }
-          : refuse(dieExit(`${node.label} is off, and this thread was not saved on the hub.`));
+          : refuse(awayExit(`${node.label} is off, and this thread was not saved on the hub.`));
       }
       case ORCHESTRATION_V2_WS_METHODS.getThreadProjection: {
         const thread = yield* readThread(environmentId, payload.get("threadId"));
@@ -412,6 +474,13 @@ export const make = Effect.gen(function* () {
     );
     const unflagged = yield* saved(environmentId, MIRROR_KEYS.rpc(frame.tag, plain));
     if (Option.isSome(unflagged)) return succeed(unflagged.value);
+    if (frame.tag === WS_METHODS.vcsListRefs) {
+      const branches = yield* saved(
+        environmentId,
+        MIRROR_KEYS.branches(String(payload.get("cwd"))),
+      );
+      return orDie(Option.flatMap(branches, (value) => searchBranches(value, payload)));
+    }
     if (/subscribe|^terminal\.(?:attach|observe)$/i.test(frame.tag)) {
       const last = yield* saved(environmentId, MIRROR_KEYS.stream(frame.tag));
       return { type: "stream", values: Option.toArray(last) };
@@ -529,7 +598,7 @@ export const make = Effect.gen(function* () {
       !Predicate.isObject(patch) ||
       Object.keys(frame.payload ?? {}).some((key) => key !== "patch")
     ) {
-      return refuse(dieExit(offlineMessage(node)));
+      return refuse(awayExit(offlineMessage(node)));
     }
     const current = config.value.settings;
     const values = Object.entries(patch);
@@ -537,7 +606,7 @@ export const make = Effect.gen(function* () {
     const canWait = ([key, value]: readonly [string, unknown]) =>
       WAITING_SETTINGS.has(key) && Object.hasOwn(current, key) && !isPartial(value);
     if (values.length === 0 || !values.every(canWait)) {
-      return refuse(dieExit(offlineMessage(node)));
+      return refuse(awayExit(offlineMessage(node)));
     }
     const settings = { ...current, ...patch };
     const queued = yield* nodes
@@ -581,7 +650,7 @@ export const make = Effect.gen(function* () {
         return yield* answerSettings(node, frame, requestKey);
       }
       if (HELD_REQUESTS.has(frame.tag)) {
-        if (!node.wakeable) return refuse(dieExit(offlineMessage(node)));
+        if (!node.wakeable) return refuse(awayExit(offlineMessage(node)));
         const held = hold(
           {
             id: requestKey,

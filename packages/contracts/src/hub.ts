@@ -23,6 +23,9 @@ import {
  */
 export const HUB_ROUTE_PREFIX = "/hub/e";
 
+/** Names the defect a hub answers with when the machine is away and never saw the request. */
+export const HUB_NODE_AWAY_DEFECT = "HubNodeAsleep";
+
 /** The base path under which the hub forwards to `environmentId`, without a trailing slash. */
 export const hubNodePath = (environmentId: string) =>
   `${HUB_ROUTE_PREFIX}/${encodeURIComponent(environmentId)}`;

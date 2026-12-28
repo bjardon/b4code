@@ -50,6 +50,7 @@ import {
   decodeMirrorShell,
   isRunning,
   MIRROR_KEYS,
+  MIRRORED_BRANCHES,
   type MirrorRow,
   type MirrorShell,
   staleThreads,
@@ -561,6 +562,31 @@ const make = Effect.gen(function* () {
           }),
         ),
       );
+    /** A new worktree needs a branch to start from, also while the machine is off. */
+    const saveBranches = Deferred.await(listed).pipe(
+      Effect.andThen(
+        Effect.suspend(() =>
+          Effect.forEach(
+            new Set((shell?.projects ?? []).map(({ workspaceRoot }) => workspaceRoot)),
+            (cwd) =>
+              typeof cwd !== "string"
+                ? Effect.void
+                : connection
+                    .request(WS_METHODS.vcsListRefs, { cwd, limit: MIRRORED_BRANCHES })
+                    .pipe(
+                      Effect.timeout(REQUEST_TIMEOUT),
+                      Effect.flatMap((exit) =>
+                        exit._tag === "Success"
+                          ? store.saveRead(environmentId, MIRROR_KEYS.branches(cwd), exit.value)
+                          : Effect.void,
+                      ),
+                      Effect.ignore,
+                    ),
+            { discard: true },
+          ),
+        ),
+      ),
+    );
     const watchConfig = connection.stream(WS_METHODS.subscribeServerConfig, {}).pipe(
       Stream.debounce("2 seconds"),
       Stream.runForEach(() => readConfig(environmentId, connection)),
@@ -603,7 +629,11 @@ const make = Effect.gen(function* () {
     flushes.set(
       environmentId,
       Effect.forEach(
-        [readConfig(environmentId, connection), readShellNow.pipe(Effect.andThen(saveAll(true)))],
+        [
+          readConfig(environmentId, connection),
+          readShellNow.pipe(Effect.andThen(saveAll(true))),
+          saveBranches,
+        ],
         (task) => Effect.ignore(task),
         {
           concurrency: "unbounded",
@@ -632,6 +662,7 @@ const make = Effect.gen(function* () {
         watchWhole(WS_METHODS.scheduledTasksSubscribe),
         watchWhole(WS_METHODS.homeWidgetsSubscribe),
         answerNode,
+        saveBranches,
         saveAll(false).pipe(Effect.repeat(Schedule.spaced(MIRROR_TICK))),
         connection
           .request(ORCHESTRATION_V2_WS_METHODS.getArchivedShellSnapshot, {})

@@ -1,3 +1,4 @@
+import { HUB_NODE_AWAY_DEFECT } from "@t3tools/contracts/hub";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 
@@ -101,11 +102,16 @@ export function parseServerFrames(data: string | Uint8Array): ReadonlyArray<Serv
 export const encodeFrame = (frame: ClientFrame | ServerFrame): string =>
   JSON.stringify(frame._tag === "Request" ? { ...frame, headers: [] } : frame);
 
-/** Any RPC can fail with a defect, so a client reads this whatever the method declares. */
-export const dieExit = (message: string): EncodedExit => ({
+const defectExit = (name: string, message: string): EncodedExit => ({
   _tag: "Failure",
-  cause: [{ _tag: "Die", defect: { name: "HubNodeAsleep", message } }],
+  cause: [{ _tag: "Die", defect: { name, message } }],
 });
+
+/** Any RPC can fail with a defect, so a client reads this whatever the method declares. */
+export const dieExit = (message: string) => defectExit("HubRequestFailed", message);
+
+/** The machine is away and never saw the request. Clients treat it as not connected. */
+export const awayExit = (message: string) => defectExit(HUB_NODE_AWAY_DEFECT, message);
 
 export const failExit = (error: unknown): EncodedExit => ({
   _tag: "Failure",

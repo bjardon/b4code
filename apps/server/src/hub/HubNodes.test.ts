@@ -7,6 +7,7 @@ import {
 } from "@t3tools/contracts/auth";
 import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { BoatSandboxError } from "@t3tools/contracts/boatSandbox";
+import { HUB_NODE_AWAY_DEFECT } from "@t3tools/contracts/hub";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import type { PeerLinkSummary } from "@t3tools/contracts/peerLink";
 import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts/orchestrationV2";
@@ -56,6 +57,12 @@ const machine = descriptorOf("environment-box", "Box");
 const { environmentId } = machine;
 const threadId = ThreadId.make("thread-1");
 const { dispatchCommand, launchThread, subscribeShell } = ORCHESTRATION_V2_WS_METHODS;
+const listRefs = WS_METHODS.vcsListRefs;
+const getConfig = WS_METHODS.serverGetConfig;
+const branches = [
+  { name: "feature", current: true, isDefault: false, worktreePath: null },
+  { name: "main", current: false, isDefault: true, worktreePath: null },
+];
 
 const thread = (title: string) => ({ id: threadId, title, updatedAt: "2026-01-01T00:00:00.000Z" });
 
@@ -91,7 +98,7 @@ const serveMachine = Effect.gen(function* () {
           if (tag === subscribeShell) {
             const snapshot = {
               snapshotSequence: 1,
-              projects: [],
+              projects: [{ id: "project-1", workspaceRoot: "/repo" }],
               threads: [thread("Before")],
               archivedThreads: [],
             };
@@ -118,6 +125,9 @@ const serveMachine = Effect.gen(function* () {
               Effect.andThen(writer.write(encodeFrame({ _tag: "Exit", requestId, exit }))),
               Effect.forkScoped,
             );
+          } else if (tag === listRefs) {
+            const exit = { _tag: "Success" as const, value: { isRepo: true, refs: branches } };
+            yield* writer.write(encodeFrame({ _tag: "Exit", requestId, exit }));
           } else if (!/subscribe|attach/i.test(tag)) {
             yield* writer.write(encodeFrame({ _tag: "Exit", requestId, exit: dieExit("Unknown") }));
           }
@@ -280,7 +290,13 @@ const setup = Effect.fn(function* (options: {
           );
           return answer.type === "wait" ? yield* answer.exit : dieExit(answer.type);
         });
-        return { nodes, ask, launch, store: yield* HubStore.HubStore, context };
+        const read = Effect.fn(function* (tag: string, payload: unknown) {
+          const node = yield* nodes.node(environmentId).pipe(Effect.flatMap(Effect.fromOption));
+          const frame = { _tag: "Request" as const, id: 1, tag, payload };
+          const answer = yield* offline.answer(node, frame, AuthStandardClientScopes, "key");
+          return answer.type === "exit" ? answer.exit : dieExit(answer.type);
+        });
+        return { nodes, ask, launch, read, store: yield* HubStore.HubStore, context };
       }).pipe(Effect.provide(context)),
     ),
   );
@@ -309,6 +325,36 @@ const message = (commandId: string) => ({
 const pin = (commandId: string) => ({ type: "thread.pin", commandId, threadId });
 
 const layer = NodeServices.layer;
+
+it.effect("answers what a new thread needs while the machine sleeps", () =>
+  Effect.gen(function* () {
+    const box = yield* setup({ sandbox: true });
+    const { nodes, ask, read, store } = yield* box.start;
+    yield* ask(message("a"));
+    yield* nodes.awaitTurn(environmentId, true);
+    yield* box.stop;
+    yield* nodes.awaitTurn(environmentId, false);
+
+    const search = { cwd: "/repo", query: "MAIN", refresh: true, limit: 2 };
+    expect(yield* read(listRefs, search)).toMatchObject({
+      _tag: "Success",
+      value: { isRepo: true, refs: [{ name: "main", isDefault: true }] },
+    });
+    expect(yield* read(listRefs, { cwd: "/other" })).toMatchObject({
+      cause: [{ defect: { name: HUB_NODE_AWAY_DEFECT } }],
+    });
+
+    const failed = { status: "error", installed: true, message: "Timed out" };
+    const signedOut = { ...failed, auth: { status: "unauthenticated" } };
+    const providers = [{ ...failed, auth: { status: "unknown" } }, signedOut];
+    yield* store.saveRead(environmentId, MIRROR_KEYS.config, { serverTime: "", providers });
+    expect(yield* read(getConfig, {})).toMatchObject({
+      value: {
+        providers: [{ status: "ready", installed: true, auth: { status: "unknown" } }, signedOut],
+      },
+    });
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
 
 it.effect("wakes a sandbox for a message and delivers everything queued, in order", () =>
   Effect.gen(function* () {
