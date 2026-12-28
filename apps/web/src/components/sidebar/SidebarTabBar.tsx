@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigate } from "@tanstack/react-router";
 import { part, plural, useGT } from "gt-react";
-import { MessagesSquareIcon, ServerIcon, SettingsIcon } from "lucide-react";
+import { ChartNoAxesColumnIcon, MessagesSquareIcon, ServerIcon, SettingsIcon } from "lucide-react";
 import { memo, type ReactNode } from "react";
 
 import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
@@ -14,19 +14,21 @@ import { readPullRequestListPreferences } from "../pullRequest/pullRequestListPr
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebarMobile } from "../ui/sidebar";
-import { useSidebarTab } from "./sidebarTab";
+import { sidebarTabShortcutLabel, useSidebarTab } from "./sidebarTab";
 import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
 import { SidebarUpdatePill } from "./SidebarUpdatePill";
 
 function SidebarTabItem({
   icon,
   label,
+  shortcut,
   active = false,
   badge = 0,
   onClick,
 }: {
   icon: ReactNode;
   label: string;
+  shortcut?: string;
   active?: boolean;
   badge?: number;
   onClick: () => void;
@@ -45,7 +47,7 @@ function SidebarTabItem({
             {icon}
           </SidebarMenuButton>
         }
-        label={label}
+        label={shortcut ? `${label} (${shortcut})` : label}
       />
       {badge > 0 ? (
         <span
@@ -88,6 +90,7 @@ export const SidebarTabBar = memo(function SidebarTabBar() {
       <SidebarTabItem
         icon={<MessagesSquareIcon />}
         label={gt`Threads`}
+        shortcut={sidebarTabShortcutLabel("threads")}
         active={tab === "threads"}
         onClick={() => setTab("threads")}
       />
@@ -98,6 +101,7 @@ export const SidebarTabBar = memo(function SidebarTabBar() {
             ? gt`${plural({ count: runningSandboxes }, { one: part`Environments, ${{ count: runningSandboxes }} sandbox running`, other: part`Environments, ${{ count: runningSandboxes }} sandboxes running` })}`
             : gt`Environments`
         }
+        shortcut={sidebarTabShortcutLabel("environments")}
         active={tab === "environments"}
         badge={runningSandboxes}
         onClick={() => setTab("environments")}
@@ -121,6 +125,13 @@ export const SidebarTabBar = memo(function SidebarTabBar() {
           onClick={() =>
             openPage(() => navigate({ to: "/issues", search: readIssueListPreferences() }))
           }
+        />
+      ) : null}
+      {!hiddenEntries.includes("usage") ? (
+        <SidebarTabItem
+          icon={<ChartNoAxesColumnIcon />}
+          label={gt`Usage`}
+          onClick={() => openPage(() => navigate({ to: "/usage" }))}
         />
       ) : null}
       <SidebarTabItem

@@ -7,8 +7,31 @@ import { useAtomValue } from "@effect/atom-react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { part, plural, useGT, useMessages } from "gt-react";
-import { ChevronLeftIcon, PlusIcon, PowerIcon, PowerOffIcon } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import {
+  ActivityIcon,
+  ArchiveIcon,
+  BotIcon,
+  CalendarClockIcon,
+  ChevronLeftIcon,
+  FlaskConicalIcon,
+  FolderTreeIcon,
+  GitBranchIcon,
+  GlobeIcon,
+  KeyboardIcon,
+  KeyRoundIcon,
+  MessagesSquareIcon,
+  MicIcon,
+  PanelsTopLeftIcon,
+  PlugIcon,
+  PlusIcon,
+  PowerIcon,
+  PowerOffIcon,
+  ServerIcon,
+  ShieldCheckIcon,
+  SmartphoneIcon,
+  WrenchIcon,
+} from "lucide-react";
+import { type ComponentType, type ReactNode, useState } from "react";
 
 import { isElectron } from "~/env";
 import { useSetEnvironmentPinned } from "~/hooks/useEnvironmentPin";
@@ -24,17 +47,26 @@ import { useFleetNode } from "~/state/fleetHubs";
 import { SandboxStopsIn, useSandboxPower } from "../settings/BoatSandboxPower";
 import { useSandboxStatus } from "../settings/useSandboxStatus";
 import { JoinedStatus } from "./JoinedStatus";
+import { ArchivedThreadsPanel } from "../settings/ArchivedThreadsPanel";
+import { ConnectionsSettings } from "../settings/ConnectionsSettings";
+import { DiagnosticsSettingsPanel } from "../settings/DiagnosticsSettings";
 import { EnvironmentRow } from "../settings/EnvironmentRow";
+import { BrowserSettingsPanel, DevicesSettingsPanel } from "../settings/IntegrationsSettings";
+import { KeybindingsSettingsPanel } from "../settings/KeybindingsSettings";
+import { LabsSettingsPanel } from "../settings/LabsSettingsPanel";
 import { ProjectsSettings } from "../settings/ProjectsSettings";
 import { ProviderSettingsPanel } from "../settings/ProviderSettingsPanel";
 import { SavedBackendListRow } from "../settings/SavedEnvironmentRows";
 import { ScheduledTasksSettings } from "../settings/ScheduledTasksSettings";
+import { SecretsSettingsPanel } from "../settings/SecretsSettings";
 import { SettingsScopeProvider } from "../settings/SettingsScopeContext";
 import type { SettingsScopeSearch } from "../settings/settingsScope";
+import { SETTINGS_NAV_LABELS } from "../settings/settingsSearch";
 import { MaintenanceSettingsPanel, ThreadsSettingsPanel } from "../settings/SettingsPanels";
 import { SettingsPageContainer, SettingsSection } from "../settings/settingsLayout";
 import { SourceControlSettingsPanel } from "../settings/SourceControlSettings";
 import { ToolsSettingsPanel } from "../settings/ToolsSettingsPanel";
+import { VoiceSettingsPanel } from "../settings/VoiceSettingsPanel";
 import { WorktreesSettingsPanel } from "../settings/WorktreesSettings";
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
@@ -47,9 +79,37 @@ import {
   WorkspaceBreadcrumbText,
 } from "../WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
-import { ENVIRONMENT_TABS, type EnvironmentTab } from "./environmentTabs";
+import {
+  ENVIRONMENT_TAB_SETTINGS_PATH,
+  environmentTabGroups,
+  type EnvironmentSettingsTab,
+  type EnvironmentTab,
+} from "./environmentTabs";
 import { EnvironmentMachineLoadSection } from "./EnvironmentMachineLoadSection";
 import { useSavedEnvironmentActions } from "./useSavedEnvironmentActions";
+
+const ENVIRONMENT_TAB_ICONS: Readonly<
+  Record<EnvironmentTab, ComponentType<{ className?: string }>>
+> = {
+  overview: ServerIcon,
+  providers: BotIcon,
+  tools: PlugIcon,
+  threads: MessagesSquareIcon,
+  browser: GlobeIcon,
+  devices: SmartphoneIcon,
+  "scheduled-tasks": CalendarClockIcon,
+  projects: PanelsTopLeftIcon,
+  "source-control": GitBranchIcon,
+  worktrees: FolderTreeIcon,
+  access: ShieldCheckIcon,
+  secrets: KeyRoundIcon,
+  keybindings: KeyboardIcon,
+  voice: MicIcon,
+  maintenance: WrenchIcon,
+  diagnostics: ActivityIcon,
+  labs: FlaskConicalIcon,
+  archived: ArchiveIcon,
+};
 
 /** One environment in the main pane: its status, and Settings' panels fixed to it. */
 type ProjectScope = Pick<SettingsScopeSearch, "project" | "checkout">;
@@ -66,6 +126,7 @@ export function EnvironmentPage({
   onScopeChange: (next: ProjectScope) => void;
 }) {
   const gt = useGT();
+  const messages = useMessages();
   const { environments } = useEnvironments();
   const threads = useQuietThreadShells();
   const sandbox = useSandboxPower(environmentId);
@@ -73,17 +134,14 @@ export function EnvironmentPage({
   const working = threads.filter(
     (thread) => thread.environmentId === environmentId && isThreadWorking(thread),
   ).length;
-  const tabLabels: Record<EnvironmentTab, string> = {
-    overview: gt`Overview`,
-    providers: gt`Providers`,
-    projects: gt`Projects`,
-    worktrees: gt`Worktrees`,
-    "source-control": gt`Source control`,
-    tools: gt`Tools`,
-    threads: gt`Threads`,
-    "scheduled-tasks": gt`Scheduled tasks`,
-    maintenance: gt`Maintenance`,
-  };
+  const showSecrets =
+    environment?.serverConfig?.secretProviderSettings === true || tab === "secrets";
+  const tabGroups = environmentTabGroups(showSecrets);
+  const visibleTabs = tabGroups.flatMap((group) => group.tabs);
+  const tabLabel = (candidate: EnvironmentTab) =>
+    candidate === "overview"
+      ? gt`Overview`
+      : messages(SETTINGS_NAV_LABELS[ENVIRONMENT_TAB_SETTINGS_PATH[candidate]]);
   const running =
     working === 0
       ? gt`Nothing running`
@@ -131,12 +189,12 @@ export function EnvironmentPage({
             </p>
           </SettingsPageContainer>
         ) : (
-          <>
+          <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
             <nav
               aria-label={gt`Environment sections`}
-              className="scrollbar-none flex shrink-0 gap-1 overflow-x-auto border-b px-3"
+              className="scrollbar-none flex shrink-0 gap-1 overflow-x-auto border-b px-3 lg:hidden"
             >
-              {ENVIRONMENT_TABS.map((candidate) => (
+              {visibleTabs.map((candidate) => (
                 <Link
                   key={candidate}
                   to="/environments/$environmentId"
@@ -150,11 +208,57 @@ export function EnvironmentPage({
                       : "border-transparent text-muted-foreground hover:text-foreground",
                   )}
                 >
-                  {tabLabels[candidate]}
+                  {tabLabel(candidate)}
                 </Link>
               ))}
             </nav>
-            <div className="flex min-h-0 flex-1 flex-col">
+            <nav
+              aria-label={gt`Environment sections`}
+              className="hidden w-52 shrink-0 flex-col gap-4 overflow-y-auto border-e px-2 py-3 lg:flex"
+            >
+              {tabGroups.map((group) => (
+                <div key={group.id} className="flex flex-col gap-1">
+                  <h2
+                    id={`environment-nav-group-${group.id}`}
+                    className={cn(
+                      "px-2 text-xs font-medium text-muted-foreground/80",
+                      group.headingHidden && "sr-only",
+                    )}
+                  >
+                    {messages(group.heading)}
+                  </h2>
+                  <div
+                    role="group"
+                    aria-labelledby={`environment-nav-group-${group.id}`}
+                    className="flex flex-col gap-0.5"
+                  >
+                    {group.tabs.map((candidate) => {
+                      const Icon = ENVIRONMENT_TAB_ICONS[candidate];
+                      const active = candidate === tab;
+                      return (
+                        <Link
+                          key={candidate}
+                          to="/environments/$environmentId"
+                          params={{ environmentId }}
+                          search={candidate === "overview" ? {} : { tab: candidate }}
+                          aria-current={active ? "page" : undefined}
+                          className={cn(
+                            "flex items-center gap-2 rounded-md px-2 py-1.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+                            active
+                              ? "bg-accent font-medium text-foreground"
+                              : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+                          )}
+                        >
+                          <Icon className="size-4 shrink-0" />
+                          <span className="truncate">{tabLabel(candidate)}</span>
+                        </Link>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </nav>
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col">
               {tab === "overview" ? (
                 <EnvironmentOverview environment={environment} />
               ) : (
@@ -167,7 +271,7 @@ export function EnvironmentPage({
                 />
               )}
             </div>
-          </>
+          </div>
         )}
       </div>
     </SidebarInset>
@@ -236,7 +340,7 @@ function EnvironmentSettingsTab({
   onScopeChange,
 }: {
   environment: EnvironmentPresentation;
-  tab: Exclude<EnvironmentTab, "overview">;
+  tab: EnvironmentSettingsTab;
   scope: ProjectScope;
   onScopeChange: (next: ProjectScope) => void;
 }) {
@@ -244,7 +348,8 @@ function EnvironmentSettingsTab({
   const sandbox = useSandboxPower(environment.environmentId);
   const search: SettingsScopeSearch = { ...scope, machine: environment.environmentId };
 
-  if (environment.connection.phase !== "connected") {
+  // Scheduled tasks reads cached tasks through the control plane even while a sandbox sleeps.
+  if (environment.connection.phase !== "connected" && tab !== "scheduled-tasks") {
     return (
       <SettingsPageContainer>
         <div className="flex flex-col items-start gap-3">
@@ -267,7 +372,7 @@ function EnvironmentSettingsTab({
     <SettingsScopeProvider
       search={search}
       onChange={(next) => onScopeChange({ project: next.project, checkout: next.checkout })}
-      singleEnvironment={tab === "providers" || tab === "tools"}
+      singleEnvironment={tab === "providers" || tab === "secrets" || tab === "tools"}
       hideScopeSentence
     >
       {tab === "providers" ? (
@@ -275,6 +380,16 @@ function EnvironmentSettingsTab({
           key={environment.environmentId}
           environmentId={environment.environmentId}
         />
+      ) : tab === "tools" ? (
+        <ToolsSettingsPanel />
+      ) : tab === "threads" ? (
+        <ThreadsSettingsPanel />
+      ) : tab === "browser" ? (
+        <BrowserSettingsPanel />
+      ) : tab === "devices" ? (
+        <DevicesSettingsPanel />
+      ) : tab === "scheduled-tasks" ? (
+        <ScheduledTasksSettings />
       ) : tab === "projects" ? (
         <>
           {scope.project === undefined ? null : (
@@ -287,18 +402,26 @@ function EnvironmentSettingsTab({
           )}
           <ProjectsSettings />
         </>
-      ) : tab === "worktrees" ? (
-        <WorktreesSettingsPanel />
       ) : tab === "source-control" ? (
         <SourceControlSettingsPanel />
-      ) : tab === "tools" ? (
-        <ToolsSettingsPanel />
-      ) : tab === "threads" ? (
-        <ThreadsSettingsPanel />
-      ) : tab === "scheduled-tasks" ? (
-        <ScheduledTasksSettings />
-      ) : (
+      ) : tab === "worktrees" ? (
+        <WorktreesSettingsPanel />
+      ) : tab === "access" ? (
+        <ConnectionsSettings view="access" />
+      ) : tab === "secrets" ? (
+        <SecretsSettingsPanel />
+      ) : tab === "keybindings" ? (
+        <KeybindingsSettingsPanel />
+      ) : tab === "voice" ? (
+        <VoiceSettingsPanel />
+      ) : tab === "maintenance" ? (
         <MaintenanceSettingsPanel />
+      ) : tab === "diagnostics" ? (
+        <DiagnosticsSettingsPanel />
+      ) : tab === "labs" ? (
+        <LabsSettingsPanel />
+      ) : (
+        <ArchivedThreadsPanel />
       )}
     </SettingsScopeProvider>
   );
