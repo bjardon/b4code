@@ -121,22 +121,42 @@ const CLOUD_PROJECT_POSTURE = [
   "This thread belongs to a non-code Cloud Project backed by Atlas.",
   "Adopt a conversational, collaborative posture suited to planning, research, writing, analysis, and coordination, not software engineering.",
   "Your local working directory is only an invisible managed scratch space for the harness. Never mention local scratch folders or paths to the user, never treat it as a code repository, and never run git commands or inspect it for source files unless the user explicitly asks you to create a file or HTML preview.",
-  "The Atlas MCP server (`atlas`) is attached when signed in: you can call `update_project` to refine project instructions or `upsert_pointer` / `remove_pointer` to maintain external pointers mid-chat when the user asks or when durable project context changes.",
+  "The Atlas MCP server (`atlas`) is attached when signed in: you can call `update_project` to refine project instructions, `upsert_pointer` / `remove_pointer` to maintain external pointers, and `get_skill` / `upsert_skill` / `remove_skill` to inspect and manage project-scoped Agent Skills mid-chat when the user asks or when durable project context changes.",
+  "Use attached project skills through your native skill loader when available, or call `get_skill` on `atlas` if a listed skill is not loaded.",
 ].join(" ");
+
+const CLOUD_PROJECT_SKILL_DESC_MAX_CHARS = 160;
+const CLOUD_PROJECT_SKILLS_SECTION_MAX_BYTES = 2_400;
+
+function sanitizeCloudMetadata(value: string): string {
+  return value
+    .replaceAll(LINE_BREAKING, " ")
+    .replaceAll("<", "‹")
+    .replaceAll(">", "›")
+    .replaceAll(/\s+/g, " ")
+    .trim();
+}
+
+function truncateChars(value: string, maxChars: number): string {
+  const chars = Array.from(value);
+  if (chars.length <= maxChars) return value;
+  return `${chars.slice(0, maxChars - 1).join("")}…`;
+}
 
 export function buildCloudProjectInstructions(
   runtimePolicy: Pick<ProviderAdapterRuntimePolicy, "cloudProject">,
 ): string {
   const project = runtimePolicy.cloudProject;
   if (project === undefined) return "";
-  const safeId = toSingleLine(project.cloudProjectId).replaceAll('"', "'");
-  const safeName = toSingleLine(project.name).replaceAll('"', "'");
+  const safeId = sanitizeCloudMetadata(project.cloudProjectId).replaceAll('"', "'");
+  const safeName = sanitizeCloudMetadata(project.name).replaceAll('"', "'");
   const lines: Array<string> = [
     `<cloud_project id="${safeId}" name="${safeName}" updated_at="${project.updatedAt}">`,
     CLOUD_PROJECT_POSTURE,
   ];
-  if (project.description.trim().length > 0) {
-    lines.push("", `## Description\n${project.description.trim()}`);
+  const safeDescription = sanitizeCloudMetadata(project.description);
+  if (safeDescription.length > 0) {
+    lines.push("", `## Description\n${safeDescription}`);
   }
   if (project.instructions.trim().length > 0) {
     lines.push("", `## Project Instructions\n${project.instructions.trim()}`);
@@ -145,10 +165,35 @@ export function buildCloudProjectInstructions(
   }
   if (project.pointers.length > 0) {
     const pointerLines = project.pointers.map((pointer) => {
-      const hint = pointer.hint.trim();
-      return `- [${toSingleLine(pointer.tool)}] ${toSingleLine(pointer.label)}: ${toSingleLine(pointer.ref)}${hint.length > 0 ? ` (${toSingleLine(hint)})` : ""}`;
+      const hint = sanitizeCloudMetadata(pointer.hint);
+      return `- [${sanitizeCloudMetadata(pointer.tool)}] ${sanitizeCloudMetadata(pointer.label)}: ${sanitizeCloudMetadata(pointer.ref)}${hint.length > 0 ? ` (${hint})` : ""}`;
     });
     lines.push("", "## Pointers", ...pointerLines);
+  }
+  const skills = project.skills ?? [];
+  if (skills.length > 0) {
+    const allSkillLines = skills.map((skill) => {
+      const description = truncateChars(
+        sanitizeCloudMetadata(skill.description),
+        CLOUD_PROJECT_SKILL_DESC_MAX_CHARS,
+      );
+      const filesNote = skill.filePaths.length > 1 ? ` [${skill.filePaths.length} files]` : "";
+      return `- ${sanitizeCloudMetadata(skill.name)}${description.length > 0 ? `: ${description}` : ""}${filesNote}`;
+    });
+    let budget = CLOUD_PROJECT_SKILLS_SECTION_MAX_BYTES - 64;
+    const shown: Array<string> = [];
+    for (const entry of allSkillLines) {
+      budget -= byteLength(entry) + 1;
+      if (budget < 0 && shown.length > 0) break;
+      shown.push(entry);
+    }
+    const hidden = allSkillLines.length - shown.length;
+    lines.push(
+      "",
+      "## Project Skills",
+      ...shown,
+      ...(hidden > 0 ? [`- Not listed: ${hidden} more (call get_project or get_skill)`] : []),
+    );
   }
   lines.push("</cloud_project>");
   return lines.join("\n");

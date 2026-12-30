@@ -1,8 +1,8 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useNavigate } from "@tanstack/react-router";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { T, useGT } from "gt-react";
-import { CloudIcon, ExternalLinkIcon, FileTextIcon, Link2Icon } from "lucide-react";
+import { T, useGT, Var } from "gt-react";
+import { BookOpenIcon, CloudIcon, ExternalLinkIcon, FileTextIcon, Link2Icon } from "lucide-react";
 
 import { ensureLocalApi } from "~/localApi";
 import { useCloudProjectDetail } from "~/state/cloudProjects";
@@ -10,6 +10,7 @@ import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 
 const HTTP_URL_PATTERN = /^https?:\/\//i;
+const MAX_VISIBLE_SKILLS = 6;
 
 export function ThreadDetailsCloudProject(props: {
   readonly environmentId: EnvironmentId;
@@ -20,6 +21,8 @@ export function ThreadDetailsCloudProject(props: {
   const navigate = useNavigate();
   const detailResult = useCloudProjectDetail(props.environmentId, props.cloudProjectId);
   const detail = AsyncResult.getOrElse(detailResult, () => null);
+  const visibleSkills = detail?.skills.slice(0, MAX_VISIBLE_SKILLS) ?? [];
+  const hiddenSkillCount = (detail?.skills.length ?? 0) - visibleSkills.length;
 
   return (
     <div className="grid gap-2.5">
@@ -79,6 +82,54 @@ export function ThreadDetailsCloudProject(props: {
               </div>
             );
           })}
+        </div>
+      ) : null}
+      {visibleSkills.length > 0 ? (
+        <div className="grid gap-1">
+          <div className="flex items-center justify-between gap-1 text-2xs font-medium text-muted-foreground">
+            <span className="inline-flex items-center gap-1">
+              <BookOpenIcon className="size-3" aria-hidden />
+              <T>Skills</T>
+            </span>
+            <button
+              type="button"
+              className="text-2xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+              onClick={() =>
+                void navigate({
+                  to: "/cloud-projects/$cloudProjectId",
+                  params: { cloudProjectId: props.cloudProjectId },
+                  hash: "skills",
+                })
+              }
+            >
+              <T>Manage</T>
+            </button>
+          </div>
+          {visibleSkills.map((skill) => (
+            <div
+              key={skill.id}
+              className="flex min-w-0 items-center justify-between gap-2 rounded-md border border-border/50 bg-muted/30 px-2 py-1"
+            >
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-mono text-xs font-medium text-foreground" dir="ltr">
+                  {skill.name}
+                </p>
+                {skill.description.trim().length > 0 ? (
+                  <p className="truncate text-2xs text-muted-foreground">{skill.description}</p>
+                ) : null}
+              </div>
+              {skill.filePaths.length > 1 ? (
+                <Badge variant="outline">{skill.filePaths.length}</Badge>
+              ) : null}
+            </div>
+          ))}
+          {hiddenSkillCount > 0 ? (
+            <p className="text-2xs text-muted-foreground">
+              <T>
+                +<Var>{hiddenSkillCount}</Var> more skills in project
+              </T>
+            </p>
+          ) : null}
         </div>
       ) : null}
     </div>

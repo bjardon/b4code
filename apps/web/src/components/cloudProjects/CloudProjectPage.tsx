@@ -57,11 +57,12 @@ import { SidebarInset } from "../ui/sidebar";
 import { Textarea } from "../ui/textarea";
 import { toastManager } from "../ui/toast";
 import { AtlasConnectDialog } from "./AtlasConnectDialog";
+import { CloudProjectSkillsSection } from "./CloudProjectSkillsSection";
 
 const HTTP_URL_PATTERN = /^https?:\/\//i;
 
-interface VersionedDraft {
-  readonly version: number;
+interface FieldDraft {
+  readonly baseline: string;
   readonly value: string;
 }
 
@@ -167,9 +168,9 @@ export function CloudProjectPage(props: { readonly cloudProjectId: string }) {
   const unshareCmd = useAtomCommand(cloudProjectsEnvironment.unshare, { reportFailure: false });
   const syncCmd = useAtomCommand(cloudProjectsEnvironment.sync, { reportFailure: false });
 
-  const [nameEdit, setNameEdit] = useState<VersionedDraft | null>(null);
-  const [descriptionEdit, setDescriptionEdit] = useState<VersionedDraft | null>(null);
-  const [instructionsEdit, setInstructionsEdit] = useState<VersionedDraft | null>(null);
+  const [nameEdit, setNameEdit] = useState<FieldDraft | null>(null);
+  const [descriptionEdit, setDescriptionEdit] = useState<FieldDraft | null>(null);
+  const [instructionsEdit, setInstructionsEdit] = useState<FieldDraft | null>(null);
   const [instructionsTab, setInstructionsTab] = useState<"edit" | "preview">("edit");
   const [savingMeta, setSavingMeta] = useState(false);
   const [savingInstructions, setSavingInstructions] = useState(false);
@@ -193,17 +194,19 @@ export function CloudProjectPage(props: { readonly cloudProjectId: string }) {
   const [deleting, setDeleting] = useState(false);
   const [connectOpen, setConnectOpen] = useState(false);
 
-  const detailVersion = detail?.updatedAt ?? -1;
+  const serverName = detail?.name ?? "";
+  const serverDescription = detail?.description ?? "";
+  const serverInstructions = detail?.instructions ?? "";
   const nameDraft =
-    nameEdit !== null && nameEdit.version === detailVersion ? nameEdit.value : (detail?.name ?? "");
+    nameEdit !== null && nameEdit.baseline === serverName ? nameEdit.value : serverName;
   const descriptionDraft =
-    descriptionEdit !== null && descriptionEdit.version === detailVersion
+    descriptionEdit !== null && descriptionEdit.baseline === serverDescription
       ? descriptionEdit.value
-      : (detail?.description ?? "");
+      : serverDescription;
   const instructionsDraft =
-    instructionsEdit !== null && instructionsEdit.version === detailVersion
+    instructionsEdit !== null && instructionsEdit.baseline === serverInstructions
       ? instructionsEdit.value
-      : (detail?.instructions ?? "");
+      : serverInstructions;
 
   const localProjectId = detail?.localProjectId ?? matchingProject?.id ?? null;
   const projectThreads =
@@ -511,7 +514,9 @@ export function CloudProjectPage(props: { readonly cloudProjectId: string }) {
               <T>Connect Atlas to load this Cloud Project</T>
             </h2>
             <p className="mt-1 text-sm text-muted-foreground">
-              <T>Sign in once on Control Plane to sync instructions, pointers, and sharing.</T>
+              <T>
+                Sign in once on Control Plane to sync instructions, pointers, skills, and sharing.
+              </T>
             </p>
             <div className="mt-4">
               <Button onClick={() => setConnectOpen(true)}>
@@ -562,7 +567,7 @@ export function CloudProjectPage(props: { readonly cloudProjectId: string }) {
                     <Input
                       value={nameDraft}
                       onChange={(event) =>
-                        setNameEdit({ version: detailVersion, value: event.target.value })
+                        setNameEdit({ baseline: serverName, value: event.target.value })
                       }
                     />
                   </label>
@@ -571,7 +576,10 @@ export function CloudProjectPage(props: { readonly cloudProjectId: string }) {
                     <Input
                       value={descriptionDraft}
                       onChange={(event) =>
-                        setDescriptionEdit({ version: detailVersion, value: event.target.value })
+                        setDescriptionEdit({
+                          baseline: serverDescription,
+                          value: event.target.value,
+                        })
                       }
                       placeholder={gt`What this project is about`}
                     />
@@ -620,7 +628,10 @@ export function CloudProjectPage(props: { readonly cloudProjectId: string }) {
                   <Textarea
                     value={instructionsDraft}
                     onChange={(event) =>
-                      setInstructionsEdit({ version: detailVersion, value: event.target.value })
+                      setInstructionsEdit({
+                        baseline: serverInstructions,
+                        value: event.target.value,
+                      })
                     }
                     onKeyDown={(event) => {
                       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
@@ -785,6 +796,13 @@ export function CloudProjectPage(props: { readonly cloudProjectId: string }) {
                 )}
               </section>
 
+              <CloudProjectSkillsSection
+                environmentId={environmentId}
+                cloudProjectId={cloudProjectId}
+                skills={detail.skills}
+                signedIn={status === null || status.authState === "signed_in"}
+              />
+
               <section className="min-w-0 rounded-xl border border-border/70 bg-card p-4">
                 <div className="mb-3 flex items-center gap-2">
                   <UsersIcon className="size-4 text-muted-foreground" aria-hidden />
@@ -886,8 +904,8 @@ export function CloudProjectPage(props: { readonly cloudProjectId: string }) {
             <DialogDescription>
               <T>
                 This permanently deletes <Var>{detail?.name ?? cloudProjectId}</Var>, its
-                instructions, pointers, and memberships in Atlas, along with its local threads on
-                this environment.
+                instructions, pointers, skills, and memberships in Atlas, along with its local
+                threads on this environment.
               </T>
             </DialogDescription>
           </DialogHeader>

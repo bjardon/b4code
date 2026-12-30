@@ -2,15 +2,19 @@ import {
   CloudProjectDetail,
   CloudProjectMember,
   CloudProjectPointer,
+  CloudProjectSkillDetail,
   CloudProjectSummary,
   CloudProjectsError,
   CloudProjectsErrorCode,
   type CloudProjectCreateInput,
+  type CloudProjectGetSkillInput,
   type CloudProjectRemovePointerInput,
+  type CloudProjectRemoveSkillInput,
   type CloudProjectShareInput,
   type CloudProjectUnshareInput,
   type CloudProjectUpdateInput,
   type CloudProjectUpsertPointerInput,
+  type CloudProjectUpsertSkillInput,
 } from "@t3tools/contracts/cloudProjects";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -48,6 +52,17 @@ const RemovePointerResult = Schema.Struct({
   removed: Schema.Literal(true),
   projectId: Schema.String,
   pointerId: Schema.String,
+  projectUpdatedAt: Schema.Number,
+});
+const UpsertSkillResult = Schema.Struct({
+  skill: CloudProjectSkillDetail,
+  projectUpdatedAt: Schema.Number,
+});
+const RemoveSkillResult = Schema.Struct({
+  removed: Schema.Literal(true),
+  projectId: Schema.String,
+  skillId: Schema.String,
+  name: Schema.String,
   projectUpdatedAt: Schema.Number,
 });
 const ShareProjectResult = Schema.Struct({
@@ -102,6 +117,9 @@ const decodeDetail = Schema.decodeUnknownOption(AtlasDetailWire);
 const decodeDeleteProject = Schema.decodeUnknownOption(DeleteProjectResult);
 const decodeUpsertPointer = Schema.decodeUnknownOption(UpsertPointerResult);
 const decodeRemovePointer = Schema.decodeUnknownOption(RemovePointerResult);
+const decodeSkillDetail = Schema.decodeUnknownOption(CloudProjectSkillDetail);
+const decodeUpsertSkill = Schema.decodeUnknownOption(UpsertSkillResult);
+const decodeRemoveSkill = Schema.decodeUnknownOption(RemoveSkillResult);
 const decodeShareProject = Schema.decodeUnknownOption(ShareProjectResult);
 const decodeUnshareProject = Schema.decodeUnknownOption(UnshareProjectResult);
 
@@ -137,6 +155,15 @@ export class AtlasMcpClient extends Context.Service<
     readonly removePointer: (
       input: CloudProjectRemovePointerInput,
     ) => Effect.Effect<typeof RemovePointerResult.Type, CloudProjectsError>;
+    readonly getSkill: (
+      input: CloudProjectGetSkillInput,
+    ) => Effect.Effect<CloudProjectSkillDetail, CloudProjectsError>;
+    readonly upsertSkill: (
+      input: CloudProjectUpsertSkillInput,
+    ) => Effect.Effect<typeof UpsertSkillResult.Type, CloudProjectsError>;
+    readonly removeSkill: (
+      input: CloudProjectRemoveSkillInput,
+    ) => Effect.Effect<typeof RemoveSkillResult.Type, CloudProjectsError>;
     readonly shareProject: (
       input: CloudProjectShareInput,
     ) => Effect.Effect<typeof ShareProjectResult.Type, CloudProjectsError>;
@@ -300,6 +327,7 @@ const make = Effect.gen(function* () {
         ...(input.description !== undefined ? { description: input.description } : {}),
         ...(input.instructions !== undefined ? { instructions: input.instructions } : {}),
         ...(input.pointers !== undefined ? { pointers: input.pointers } : {}),
+        ...(input.skills !== undefined ? { skills: input.skills } : {}),
       },
       decodeDetail,
     );
@@ -344,6 +372,43 @@ const make = Effect.gen(function* () {
       decodeRemovePointer,
     );
 
+  const getSkill = (input: CloudProjectGetSkillInput) =>
+    callTool(
+      "get_skill",
+      {
+        projectId: input.cloudProjectId,
+        ...(input.skillId !== undefined ? { skillId: input.skillId } : {}),
+        ...(input.name !== undefined ? { name: input.name } : {}),
+      },
+      decodeSkillDetail,
+    );
+
+  const upsertSkill = (input: CloudProjectUpsertSkillInput) =>
+    callTool(
+      "upsert_skill",
+      {
+        projectId: input.cloudProjectId,
+        ...(input.skillId !== undefined ? { skillId: input.skillId } : {}),
+        name: input.name,
+        ...(input.description !== undefined ? { description: input.description } : {}),
+        ...(input.source !== undefined ? { source: input.source } : {}),
+        ...(input.content !== undefined ? { content: input.content } : {}),
+        ...(input.files !== undefined ? { files: input.files } : {}),
+      },
+      decodeUpsertSkill,
+    );
+
+  const removeSkill = (input: CloudProjectRemoveSkillInput) =>
+    callTool(
+      "remove_skill",
+      {
+        projectId: input.cloudProjectId,
+        ...(input.skillId !== undefined ? { skillId: input.skillId } : {}),
+        ...(input.name !== undefined ? { name: input.name } : {}),
+      },
+      decodeRemoveSkill,
+    );
+
   const shareProject = (input: CloudProjectShareInput) =>
     callTool(
       "share_project",
@@ -374,6 +439,9 @@ const make = Effect.gen(function* () {
     deleteProject,
     upsertPointer,
     removePointer,
+    getSkill,
+    upsertSkill,
+    removeSkill,
     shareProject,
     unshareProject,
   });

@@ -4,6 +4,7 @@ import {
   CloudProjectMember,
   CloudProjectMemberRole,
   CloudProjectPointer,
+  CloudProjectSkillSummary,
   type CloudProjectSummary,
   type CloudProjectsConfig,
   type CloudProjectsConfigureInput,
@@ -20,12 +21,23 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 const PointersJson = Schema.fromJsonString(Schema.Array(CloudProjectPointer));
+const SkillsJson = Schema.fromJsonString(Schema.Array(CloudProjectSkillSummary));
 const MembersJson = Schema.fromJsonString(Schema.Array(CloudProjectMember));
 const encodePointers = Schema.encodeSync(PointersJson);
 const decodePointers = Schema.decodeUnknownOption(PointersJson);
+const encodeSkills = Schema.encodeSync(SkillsJson);
+const decodeSkills = Schema.decodeUnknownOption(SkillsJson);
 const encodeMembers = Schema.encodeSync(MembersJson);
 const decodeMembers = Schema.decodeUnknownOption(MembersJson);
 const isRole = Schema.is(CloudProjectMemberRole);
+
+export interface StoredSyncedSkillRecord {
+  readonly cloudProjectId: string;
+  readonly skillName: string;
+  readonly skillId: string;
+  readonly atlasUpdatedAt: number;
+  readonly syncedAt: number;
+}
 
 export interface StoredCloudProjectRecord {
   readonly cloudProjectId: string;
@@ -37,8 +49,10 @@ export interface StoredCloudProjectRecord {
   readonly role: CloudProjectMemberRole;
   readonly createdBy: string | null;
   readonly pointerCount: number;
+  readonly skillCount: number;
   readonly memberCount: number;
   readonly pointers: ReadonlyArray<CloudProjectPointer> | null;
+  readonly skills: ReadonlyArray<CloudProjectSkillSummary> | null;
   readonly members: ReadonlyArray<CloudProjectMember> | null;
   readonly atlasCreatedAt: number;
   readonly atlasUpdatedAt: number;
@@ -64,13 +78,23 @@ interface CacheRow {
   readonly role: string;
   readonly created_by: string | null;
   readonly pointer_count: number;
+  readonly skill_count: number;
   readonly member_count: number;
   readonly pointers_json: string | null;
+  readonly skills_json: string | null;
   readonly members_json: string | null;
   readonly atlas_created_at: number;
   readonly atlas_updated_at: number;
   readonly detail_synced_at: number | null;
   readonly summary_synced_at: number;
+}
+
+interface SyncedSkillRow {
+  readonly cloud_project_id: string;
+  readonly skill_name: string;
+  readonly skill_id: string;
+  readonly atlas_updated_at: number;
+  readonly synced_at: number;
 }
 
 const trimOrNull = (value: string | null | undefined): string | null => {
@@ -84,6 +108,8 @@ function rowToRecord(row: CacheRow): StoredCloudProjectRecord {
     row.pointers_json === null
       ? null
       : Option.getOrElse(decodePointers(row.pointers_json), () => null);
+  const skills =
+    row.skills_json === null ? null : Option.getOrElse(decodeSkills(row.skills_json), () => null);
   const members =
     row.members_json === null
       ? null
@@ -98,13 +124,25 @@ function rowToRecord(row: CacheRow): StoredCloudProjectRecord {
     role: isRole(row.role) ? row.role : "member",
     createdBy: row.created_by,
     pointerCount: row.pointer_count,
+    skillCount: row.skill_count,
     memberCount: row.member_count,
     pointers,
+    skills,
     members,
     atlasCreatedAt: row.atlas_created_at,
     atlasUpdatedAt: row.atlas_updated_at,
     detailSyncedAt: row.detail_synced_at,
     summarySyncedAt: row.summary_synced_at,
+  };
+}
+
+function rowToSyncedSkill(row: SyncedSkillRow): StoredSyncedSkillRecord {
+  return {
+    cloudProjectId: row.cloud_project_id,
+    skillName: row.skill_name,
+    skillId: row.skill_id,
+    atlasUpdatedAt: row.atlas_updated_at,
+    syncedAt: row.synced_at,
   };
 }
 
@@ -115,6 +153,7 @@ export function recordToSummary(record: StoredCloudProjectRecord): CloudProjectS
     description: record.description,
     role: record.role,
     pointerCount: record.pointerCount,
+    skillCount: record.skillCount,
     memberCount: record.memberCount,
     createdAt: record.atlasCreatedAt,
     updatedAt: record.atlasUpdatedAt,
@@ -122,13 +161,19 @@ export function recordToSummary(record: StoredCloudProjectRecord): CloudProjectS
   };
 }
 
-export function recordToDetail(record: StoredCloudProjectRecord): CloudProjectDetail | null {
+export function recordToDetail(
+  record: StoredCloudProjectRecord,
+  options?: { readonly allowLegacyNullSkills?: boolean },
+): CloudProjectDetail | null {
   if (
     record.instructions === null ||
     record.pointers === null ||
     record.members === null ||
     record.detailSyncedAt === null
   ) {
+    return null;
+  }
+  if (record.skills === null && options?.allowLegacyNullSkills !== true) {
     return null;
   }
   return CloudProjectDetail.make({
@@ -141,6 +186,7 @@ export function recordToDetail(record: StoredCloudProjectRecord): CloudProjectDe
     createdAt: record.atlasCreatedAt,
     updatedAt: record.atlasUpdatedAt,
     pointers: record.pointers,
+    skills: record.skills ?? [],
     members: record.members,
     localProjectId: record.localProjectId,
   });
@@ -172,10 +218,24 @@ export class CloudProjectStore extends Context.Service<
       readonly localProjectId: ProjectId | null;
       readonly workspaceRoot: string | null;
     }) => Effect.Effect<StoredCloudProjectRecord>;
-    readonly remove: (cloudProjectId: string) => Effect.Effect<void>;
+    readonly remove: (
+      cloudProjectId: string,
+      options?: { readonly preserveSyncRecords?: boolean },
+    ) => Effect.Effect<void>;
     readonly pruneMissing: (
       activeCloudProjectIds: ReadonlySet<string>,
+      options?: { readonly preserveSyncIds?: ReadonlySet<string> },
     ) => Effect.Effect<ReadonlyArray<StoredCloudProjectRecord>>;
+    readonly listSyncedSkills: (
+      cloudProjectId: string,
+    ) => Effect.Effect<ReadonlyArray<StoredSyncedSkillRecord>>;
+    readonly upsertSyncedSkill: (input: {
+      readonly cloudProjectId: string;
+      readonly skillName: string;
+      readonly skillId: string;
+      readonly atlasUpdatedAt: number;
+    }) => Effect.Effect<void>;
+    readonly removeSyncedSkill: (cloudProjectId: string, skillName: string) => Effect.Effect<void>;
   }
 >()("t3/cloudProjects/CloudProjectStore") {}
 
@@ -206,13 +266,33 @@ const make = Effect.fn("CloudProjectStore.make")(function* (filename: string) {
       role TEXT NOT NULL,
       created_by TEXT,
       pointer_count INTEGER NOT NULL DEFAULT 0,
+      skill_count INTEGER NOT NULL DEFAULT 0,
       member_count INTEGER NOT NULL DEFAULT 0,
       pointers_json TEXT,
+      skills_json TEXT,
       members_json TEXT,
       atlas_created_at INTEGER NOT NULL,
       atlas_updated_at INTEGER NOT NULL,
       detail_synced_at INTEGER,
       summary_synced_at INTEGER NOT NULL
+    ) WITHOUT ROWID
+  `;
+  const cacheColumns = yield* sql<{ name: string }>`PRAGMA table_info(cloud_projects_cache)`;
+  const cacheColumnNames = new Set(cacheColumns.map((column) => column.name));
+  if (!cacheColumnNames.has("skill_count")) {
+    yield* sql`ALTER TABLE cloud_projects_cache ADD COLUMN skill_count INTEGER NOT NULL DEFAULT 0`;
+  }
+  if (!cacheColumnNames.has("skills_json")) {
+    yield* sql`ALTER TABLE cloud_projects_cache ADD COLUMN skills_json TEXT`;
+  }
+  yield* sql`
+    CREATE TABLE IF NOT EXISTS cloud_project_skills_sync (
+      cloud_project_id TEXT NOT NULL,
+      skill_name TEXT NOT NULL,
+      skill_id TEXT NOT NULL,
+      atlas_updated_at INTEGER NOT NULL,
+      synced_at INTEGER NOT NULL,
+      PRIMARY KEY (cloud_project_id, skill_name)
     ) WITHOUT ROWID
   `;
 
@@ -347,6 +427,9 @@ const make = Effect.fn("CloudProjectStore.make")(function* (filename: string) {
   )(function* ({ summary, localProjectId, workspaceRoot }) {
     const now = yield* Clock.currentTimeMillis;
     const existing = yield* getByCloudId(summary.id);
+    if (Option.isSome(existing) && existing.value.atlasUpdatedAt > summary.updatedAt) {
+      return existing.value;
+    }
     const keepDetail =
       Option.isSome(existing) && existing.value.atlasUpdatedAt === summary.updatedAt;
     const instructions = keepDetail ? existing.value.instructions : null;
@@ -355,6 +438,8 @@ const make = Effect.fn("CloudProjectStore.make")(function* (filename: string) {
       keepDetail && existing.value.pointers !== null
         ? encodePointers(existing.value.pointers)
         : null;
+    const skillsJson =
+      keepDetail && existing.value.skills !== null ? encodeSkills(existing.value.skills) : null;
     const membersJson =
       keepDetail && existing.value.members !== null ? encodeMembers(existing.value.members) : null;
     const detailSyncedAt = keepDetail ? existing.value.detailSyncedAt : null;
@@ -370,8 +455,10 @@ const make = Effect.fn("CloudProjectStore.make")(function* (filename: string) {
         role,
         created_by,
         pointer_count,
+        skill_count,
         member_count,
         pointers_json,
+        skills_json,
         members_json,
         atlas_created_at,
         atlas_updated_at,
@@ -388,8 +475,10 @@ const make = Effect.fn("CloudProjectStore.make")(function* (filename: string) {
         ${summary.role},
         ${createdBy},
         ${summary.pointerCount},
+        ${summary.skillCount},
         ${summary.memberCount},
         ${pointersJson},
+        ${skillsJson},
         ${membersJson},
         ${summary.createdAt},
         ${summary.updatedAt},
@@ -405,8 +494,10 @@ const make = Effect.fn("CloudProjectStore.make")(function* (filename: string) {
         role = excluded.role,
         created_by = excluded.created_by,
         pointer_count = excluded.pointer_count,
+        skill_count = excluded.skill_count,
         member_count = excluded.member_count,
         pointers_json = excluded.pointers_json,
+        skills_json = excluded.skills_json,
         members_json = excluded.members_json,
         atlas_created_at = excluded.atlas_created_at,
         atlas_updated_at = excluded.atlas_updated_at,
@@ -424,8 +515,13 @@ const make = Effect.fn("CloudProjectStore.make")(function* (filename: string) {
   const upsertDetail: CloudProjectStore["Service"]["upsertDetail"] = Effect.fn(
     "CloudProjectStore.upsertDetail",
   )(function* ({ detail, localProjectId, workspaceRoot }) {
+    const existing = yield* getByCloudId(detail.id);
+    if (Option.isSome(existing) && existing.value.atlasUpdatedAt > detail.updatedAt) {
+      return existing.value;
+    }
     const now = yield* Clock.currentTimeMillis;
     const pointersJson = encodePointers(detail.pointers);
+    const skillsJson = encodeSkills(detail.skills);
     const membersJson = encodeMembers(detail.members);
     yield* sql`
       INSERT INTO cloud_projects_cache (
@@ -438,8 +534,10 @@ const make = Effect.fn("CloudProjectStore.make")(function* (filename: string) {
         role,
         created_by,
         pointer_count,
+        skill_count,
         member_count,
         pointers_json,
+        skills_json,
         members_json,
         atlas_created_at,
         atlas_updated_at,
@@ -456,8 +554,10 @@ const make = Effect.fn("CloudProjectStore.make")(function* (filename: string) {
         ${detail.role},
         ${detail.createdBy},
         ${detail.pointers.length},
+        ${detail.skills.length},
         ${detail.members.length},
         ${pointersJson},
+        ${skillsJson},
         ${membersJson},
         ${detail.createdAt},
         ${detail.updatedAt},
@@ -473,8 +573,10 @@ const make = Effect.fn("CloudProjectStore.make")(function* (filename: string) {
         role = excluded.role,
         created_by = excluded.created_by,
         pointer_count = excluded.pointer_count,
+        skill_count = excluded.skill_count,
         member_count = excluded.member_count,
         pointers_json = excluded.pointers_json,
+        skills_json = excluded.skills_json,
         members_json = excluded.members_json,
         atlas_created_at = excluded.atlas_created_at,
         atlas_updated_at = excluded.atlas_updated_at,
@@ -490,26 +592,75 @@ const make = Effect.fn("CloudProjectStore.make")(function* (filename: string) {
   });
 
   const remove: CloudProjectStore["Service"]["remove"] = Effect.fn("CloudProjectStore.remove")(
-    function* (cloudProjectId) {
+    function* (cloudProjectId, options) {
+      if (options?.preserveSyncRecords !== true) {
+        yield* sql`
+          DELETE FROM cloud_project_skills_sync
+          WHERE cloud_project_id = ${cloudProjectId}
+        `;
+      }
       yield* sql`
         DELETE FROM cloud_projects_cache
         WHERE cloud_project_id = ${cloudProjectId}
-      `.pipe(Effect.orDie);
+      `;
       indexLink(cloudProjectId, null);
     },
+    Effect.orDie,
   );
 
   const pruneMissing: CloudProjectStore["Service"]["pruneMissing"] = Effect.fn(
     "CloudProjectStore.pruneMissing",
-  )(function* (activeCloudProjectIds) {
+  )(function* (activeCloudProjectIds, options) {
     const all = yield* list;
     const removed: Array<StoredCloudProjectRecord> = [];
     for (const record of all) {
       if (activeCloudProjectIds.has(record.cloudProjectId)) continue;
-      yield* remove(record.cloudProjectId);
+      const preserveSyncRecords = options?.preserveSyncIds?.has(record.cloudProjectId) ?? false;
+      yield* remove(record.cloudProjectId, { preserveSyncRecords });
       removed.push(record);
     }
     return removed;
+  });
+
+  const listSyncedSkills: CloudProjectStore["Service"]["listSyncedSkills"] = Effect.fn(
+    "CloudProjectStore.listSyncedSkills",
+  )(function* (cloudProjectId) {
+    const rows = yield* sql<SyncedSkillRow>`
+      SELECT cloud_project_id, skill_name, skill_id, atlas_updated_at, synced_at
+      FROM cloud_project_skills_sync
+      WHERE cloud_project_id = ${cloudProjectId}
+      ORDER BY skill_name ASC
+    `.pipe(Effect.orDie);
+    return rows.map(rowToSyncedSkill);
+  });
+
+  const upsertSyncedSkill: CloudProjectStore["Service"]["upsertSyncedSkill"] = Effect.fn(
+    "CloudProjectStore.upsertSyncedSkill",
+  )(function* ({ cloudProjectId, skillName, skillId, atlasUpdatedAt }) {
+    const now = yield* Clock.currentTimeMillis;
+    yield* sql`
+      INSERT INTO cloud_project_skills_sync (
+        cloud_project_id,
+        skill_name,
+        skill_id,
+        atlas_updated_at,
+        synced_at
+      )
+      VALUES (${cloudProjectId}, ${skillName}, ${skillId}, ${atlasUpdatedAt}, ${now})
+      ON CONFLICT (cloud_project_id, skill_name) DO UPDATE SET
+        skill_id = excluded.skill_id,
+        atlas_updated_at = excluded.atlas_updated_at,
+        synced_at = excluded.synced_at
+    `.pipe(Effect.orDie);
+  });
+
+  const removeSyncedSkill: CloudProjectStore["Service"]["removeSyncedSkill"] = Effect.fn(
+    "CloudProjectStore.removeSyncedSkill",
+  )(function* (cloudProjectId, skillName) {
+    yield* sql`
+      DELETE FROM cloud_project_skills_sync
+      WHERE cloud_project_id = ${cloudProjectId} AND skill_name = ${skillName}
+    `.pipe(Effect.orDie);
   });
 
   return CloudProjectStore.of({
@@ -524,6 +675,9 @@ const make = Effect.fn("CloudProjectStore.make")(function* (filename: string) {
     upsertDetail,
     remove,
     pruneMissing,
+    listSyncedSkills,
+    upsertSyncedSkill,
+    removeSyncedSkill,
   });
 });
 

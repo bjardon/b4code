@@ -90,6 +90,18 @@ export function createCloudProjectsAtoms<R, E>(
       label: "cloud-projects:remove-pointer",
       tag: CLOUD_PROJECTS_WS_METHODS.removePointer,
     }),
+    getSkill: createEnvironmentRpcCommand(runtime, {
+      label: "cloud-projects:get-skill",
+      tag: CLOUD_PROJECTS_WS_METHODS.getSkill,
+    }),
+    upsertSkill: createEnvironmentRpcCommand(runtime, {
+      label: "cloud-projects:upsert-skill",
+      tag: CLOUD_PROJECTS_WS_METHODS.upsertSkill,
+    }),
+    removeSkill: createEnvironmentRpcCommand(runtime, {
+      label: "cloud-projects:remove-skill",
+      tag: CLOUD_PROJECTS_WS_METHODS.removeSkill,
+    }),
     share: createEnvironmentRpcCommand(runtime, {
       label: "cloud-projects:share",
       tag: CLOUD_PROJECTS_WS_METHODS.share,

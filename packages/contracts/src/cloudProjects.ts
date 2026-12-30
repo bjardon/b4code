@@ -1,8 +1,9 @@
+import * as Effect from "effect/Effect";
 import * as Rpc from "effect/rpc/Rpc";
 import * as Schema from "effect/Schema";
 
 import { EnvironmentAuthorizationError } from "./auth.ts";
-import { ProjectId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { NonBlankString, ProjectId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 
 export const DEFAULT_ATLAS_MCP_URL = "https://atlas-alpha-orcin.vercel.app/mcp";
 export const ATLAS_OAUTH_CALLBACK_PATH = "/api/cloud-projects/oauth/callback";
@@ -34,6 +35,195 @@ export const CloudProjectPointerInput = Schema.Struct({
 });
 export type CloudProjectPointerInput = typeof CloudProjectPointerInput.Type;
 
+export const CLOUD_PROJECT_SKILL_LIMITS = {
+  maxSkillsPerProject: 50,
+  maxFilesPerSkill: 50,
+  maxTotalBytesPerSkill: 512 * 1024,
+  maxPathChars: 256,
+  maxSegmentBytes: 255,
+  maxDescriptionChars: 1024,
+  maxSourceChars: 1024,
+} as const;
+
+const SKILL_NAME_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+const SKILL_CONTROL_CHAR_PATTERN = /[\u0000-\u001F\u007F]/;
+const skillTextEncoder = new TextEncoder();
+
+export type SkillPathValidationIssue =
+  | "empty"
+  | "outer_whitespace"
+  | "too_long"
+  | "invalid_format"
+  | "invalid_segment"
+  | "segment_too_long";
+
+export type SkillFilesValidationIssue =
+  | { readonly code: "invalid_name" }
+  | { readonly code: "empty_files" }
+  | { readonly code: "too_many_files" }
+  | { readonly code: "missing_skill_md" }
+  | { readonly code: "empty_skill_md" }
+  | { readonly code: "bundle_too_large"; readonly bytes: number }
+  | {
+      readonly code: "invalid_path";
+      readonly path: string;
+      readonly issue: SkillPathValidationIssue;
+    }
+  | { readonly code: "duplicate_path"; readonly path: string }
+  | { readonly code: "path_conflict"; readonly path: string };
+
+/** Matches Atlas's NFKC + full Unicode case-folding key for case-insensitive filesystem safety. */
+export function canonicalizeSkillPath(rawPath: string): string {
+  return rawPath.normalize("NFKC").toUpperCase().toLowerCase();
+}
+
+export function isValidCloudProjectSkillName(name: string): boolean {
+  return SKILL_NAME_PATTERN.test(name);
+}
+
+export function validateCloudProjectSkillPath(rawPath: string): SkillPathValidationIssue | null {
+  if (rawPath.length === 0) return "empty";
+  if (rawPath !== rawPath.trim()) return "outer_whitespace";
+  if (rawPath.length > CLOUD_PROJECT_SKILL_LIMITS.maxPathChars) return "too_long";
+  if (
+    rawPath.startsWith("/") ||
+    rawPath.endsWith("/") ||
+    rawPath.includes("\\") ||
+    rawPath.includes(":") ||
+    SKILL_CONTROL_CHAR_PATTERN.test(rawPath)
+  ) {
+    return "invalid_format";
+  }
+  const segments = rawPath.split("/");
+  for (const segment of segments) {
+    if (
+      segment.length === 0 ||
+      segment === "." ||
+      segment === ".." ||
+      segment.toLowerCase() === ".git" ||
+      segment !== segment.trim() ||
+      segment.endsWith(".")
+    ) {
+      return "invalid_segment";
+    }
+    if (skillTextEncoder.encode(segment).length > CLOUD_PROJECT_SKILL_LIMITS.maxSegmentBytes) {
+      return "segment_too_long";
+    }
+  }
+  return null;
+}
+
+export function measureCloudProjectSkillBytes(
+  files: ReadonlyArray<{ readonly path: string; readonly content: string }>,
+): number {
+  let total = 0;
+  for (const file of files) {
+    total +=
+      skillTextEncoder.encode(file.path).length + skillTextEncoder.encode(file.content).length;
+  }
+  return total;
+}
+
+export function validateCloudProjectSkillFiles(
+  skillName: string,
+  files: ReadonlyArray<{ readonly path: string; readonly content: string }>,
+): SkillFilesValidationIssue | null {
+  if (!isValidCloudProjectSkillName(skillName)) {
+    return { code: "invalid_name" };
+  }
+  if (files.length === 0) {
+    return { code: "empty_files" };
+  }
+  if (files.length > CLOUD_PROJECT_SKILL_LIMITS.maxFilesPerSkill) {
+    return { code: "too_many_files" };
+  }
+  const totalBytes = measureCloudProjectSkillBytes(files);
+  if (totalBytes > CLOUD_PROJECT_SKILL_LIMITS.maxTotalBytesPerSkill) {
+    return { code: "bundle_too_large", bytes: totalBytes };
+  }
+
+  const canonicalFilePaths = new Set<string>();
+  const canonicalDirPrefixes = new Set<string>();
+  let hasSkillMd = false;
+  let skillMdNonEmpty = false;
+
+  for (const file of files) {
+    const pathIssue = validateCloudProjectSkillPath(file.path);
+    if (pathIssue !== null) {
+      return { code: "invalid_path", path: file.path, issue: pathIssue };
+    }
+    const canonical = canonicalizeSkillPath(file.path);
+    if (canonicalFilePaths.has(canonical)) {
+      return { code: "duplicate_path", path: file.path };
+    }
+    canonicalFilePaths.add(canonical);
+    if (file.path === "SKILL.md") {
+      hasSkillMd = true;
+      skillMdNonEmpty = file.content.trim().length > 0;
+    }
+
+    const segments = file.path.split("/");
+    let prefix = "";
+    for (let index = 0; index < segments.length - 1; index += 1) {
+      const segment = segments[index]!;
+      prefix = prefix.length === 0 ? segment : `${prefix}/${segment}`;
+      canonicalDirPrefixes.add(canonicalizeSkillPath(prefix));
+    }
+  }
+
+  if (!hasSkillMd) {
+    return { code: "missing_skill_md" };
+  }
+  if (!skillMdNonEmpty) {
+    return { code: "empty_skill_md" };
+  }
+  for (const file of files) {
+    if (canonicalDirPrefixes.has(canonicalizeSkillPath(file.path))) {
+      return { code: "path_conflict", path: file.path };
+    }
+  }
+  return null;
+}
+
+export const CloudProjectSkillFile = Schema.Struct({
+  path: NonBlankString,
+  content: Schema.String,
+});
+export type CloudProjectSkillFile = typeof CloudProjectSkillFile.Type;
+
+export const CloudProjectSkillInput = Schema.Struct({
+  name: TrimmedNonEmptyString,
+  description: Schema.optional(Schema.String),
+  source: Schema.optional(Schema.String),
+  content: Schema.optional(Schema.String),
+  files: Schema.optional(Schema.Array(CloudProjectSkillFile)),
+});
+export type CloudProjectSkillInput = typeof CloudProjectSkillInput.Type;
+
+export const CloudProjectSkillSummary = Schema.Struct({
+  id: Schema.String,
+  projectId: Schema.String,
+  name: Schema.String,
+  description: Schema.String,
+  source: Schema.String,
+  filePaths: Schema.Array(Schema.String),
+  createdAt: Schema.Number,
+  updatedAt: Schema.Number,
+});
+export type CloudProjectSkillSummary = typeof CloudProjectSkillSummary.Type;
+
+export const CloudProjectSkillDetail = Schema.Struct({
+  id: Schema.String,
+  projectId: Schema.String,
+  name: Schema.String,
+  description: Schema.String,
+  source: Schema.String,
+  files: Schema.Array(CloudProjectSkillFile),
+  createdAt: Schema.Number,
+  updatedAt: Schema.Number,
+});
+export type CloudProjectSkillDetail = typeof CloudProjectSkillDetail.Type;
+
 export const CloudProjectMember = Schema.Struct({
   userId: Schema.String,
   role: CloudProjectMemberRole,
@@ -50,6 +240,7 @@ export const CloudProjectSummary = Schema.Struct({
   description: Schema.String,
   role: CloudProjectMemberRole,
   pointerCount: Schema.Number,
+  skillCount: Schema.Number.pipe(Schema.withDecodingDefaultKey(Effect.succeed(0))),
   memberCount: Schema.Number,
   createdAt: Schema.Number,
   updatedAt: Schema.Number,
@@ -67,6 +258,9 @@ export const CloudProjectDetail = Schema.Struct({
   createdAt: Schema.Number,
   updatedAt: Schema.Number,
   pointers: Schema.Array(CloudProjectPointer),
+  skills: Schema.Array(CloudProjectSkillSummary).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed([])),
+  ),
   members: Schema.Array(CloudProjectMember),
   localProjectId: Schema.NullOr(ProjectId),
 });
@@ -182,6 +376,7 @@ export const CloudProjectCreateInput = Schema.Struct({
   description: Schema.optional(Schema.String),
   instructions: Schema.optional(Schema.String),
   pointers: Schema.optional(Schema.Array(CloudProjectPointerInput)),
+  skills: Schema.optional(Schema.Array(CloudProjectSkillInput)),
 });
 export type CloudProjectCreateInput = typeof CloudProjectCreateInput.Type;
 
@@ -215,6 +410,33 @@ export const CloudProjectRemovePointerInput = Schema.Struct({
 });
 export type CloudProjectRemovePointerInput = typeof CloudProjectRemovePointerInput.Type;
 
+export const CloudProjectGetSkillInput = Schema.Struct({
+  cloudProjectId: TrimmedNonEmptyString,
+  skillId: Schema.optional(TrimmedNonEmptyString),
+  name: Schema.optional(TrimmedNonEmptyString),
+});
+export type CloudProjectGetSkillInput = typeof CloudProjectGetSkillInput.Type;
+
+export const CloudProjectUpsertSkillInput = Schema.Struct({
+  cloudProjectId: TrimmedNonEmptyString,
+  skillId: Schema.optional(TrimmedNonEmptyString),
+  /** When true without skillId, fail with CONFLICT if a skill with the normalized name already exists. */
+  createOnly: Schema.optional(Schema.Boolean),
+  name: TrimmedNonEmptyString,
+  description: Schema.optional(Schema.String),
+  source: Schema.optional(Schema.String),
+  content: Schema.optional(Schema.String),
+  files: Schema.optional(Schema.Array(CloudProjectSkillFile)),
+});
+export type CloudProjectUpsertSkillInput = typeof CloudProjectUpsertSkillInput.Type;
+
+export const CloudProjectRemoveSkillInput = Schema.Struct({
+  cloudProjectId: TrimmedNonEmptyString,
+  skillId: Schema.optional(TrimmedNonEmptyString),
+  name: Schema.optional(TrimmedNonEmptyString),
+});
+export type CloudProjectRemoveSkillInput = typeof CloudProjectRemoveSkillInput.Type;
+
 export const CloudProjectShareInput = Schema.Struct({
   cloudProjectId: TrimmedNonEmptyString,
   email: TrimmedNonEmptyString,
@@ -243,6 +465,9 @@ export const CLOUD_PROJECTS_WS_METHODS = {
   delete: "cloudProjects.delete",
   upsertPointer: "cloudProjects.upsertPointer",
   removePointer: "cloudProjects.removePointer",
+  getSkill: "cloudProjects.getSkill",
+  upsertSkill: "cloudProjects.upsertSkill",
+  removeSkill: "cloudProjects.removeSkill",
   share: "cloudProjects.share",
   unshare: "cloudProjects.unshare",
 } as const;
@@ -324,6 +549,32 @@ export const CloudProjectsRpcs = [
       removed: Schema.Literal(true),
       cloudProjectId: Schema.String,
       pointerId: Schema.String,
+      projectUpdatedAt: Schema.Number,
+      detail: CloudProjectDetail,
+    }),
+    error,
+  }),
+  Rpc.make(CLOUD_PROJECTS_WS_METHODS.getSkill, {
+    payload: CloudProjectGetSkillInput,
+    success: CloudProjectSkillDetail,
+    error,
+  }),
+  Rpc.make(CLOUD_PROJECTS_WS_METHODS.upsertSkill, {
+    payload: CloudProjectUpsertSkillInput,
+    success: Schema.Struct({
+      skill: CloudProjectSkillDetail,
+      projectUpdatedAt: Schema.Number,
+      detail: CloudProjectDetail,
+    }),
+    error,
+  }),
+  Rpc.make(CLOUD_PROJECTS_WS_METHODS.removeSkill, {
+    payload: CloudProjectRemoveSkillInput,
+    success: Schema.Struct({
+      removed: Schema.Literal(true),
+      cloudProjectId: Schema.String,
+      skillId: Schema.String,
+      name: Schema.String,
       projectUpdatedAt: Schema.Number,
       detail: CloudProjectDetail,
     }),

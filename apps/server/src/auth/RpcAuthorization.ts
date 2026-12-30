@@ -122,6 +122,7 @@ export const RPC_REQUIRED_SCOPES = {
   [CLOUD_PROJECTS_WS_METHODS.subscribe]: AuthOrchestrationReadScope,
   [CLOUD_PROJECTS_WS_METHODS.status]: AuthOrchestrationReadScope,
   [CLOUD_PROJECTS_WS_METHODS.get]: AuthOrchestrationReadScope,
+  [CLOUD_PROJECTS_WS_METHODS.getSkill]: AuthOrchestrationReadScope,
   [WS_METHODS.peerLinksList]: AuthAccessReadScope,
   // Names only, so a client that reads threads can open a linked environment's.
   [WS_METHODS.peerLinksNames]: AuthOrchestrationReadScope,

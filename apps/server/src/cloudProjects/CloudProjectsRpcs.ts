@@ -66,6 +66,12 @@ export const handlers = Effect.gen(function* () {
       withService((service) => service.upsertPointer(input)),
     [CLOUD_PROJECTS_WS_METHODS.removePointer]: (input) =>
       withService((service) => service.removePointer(input)),
+    [CLOUD_PROJECTS_WS_METHODS.getSkill]: (input) =>
+      withService((service) => service.getSkill(input)),
+    [CLOUD_PROJECTS_WS_METHODS.upsertSkill]: (input) =>
+      withService((service) => service.upsertSkill(input)),
+    [CLOUD_PROJECTS_WS_METHODS.removeSkill]: (input) =>
+      withService((service) => service.removeSkill(input)),
     [CLOUD_PROJECTS_WS_METHODS.share]: (input) => withService((service) => service.share(input)),
     [CLOUD_PROJECTS_WS_METHODS.unshare]: (input) =>
       withService((service) => service.unshare(input)),

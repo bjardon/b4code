@@ -139,6 +139,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [CLOUD_PROJECTS_WS_METHODS.delete]: AuthOrchestrationOperateScope,
   [CLOUD_PROJECTS_WS_METHODS.upsertPointer]: AuthOrchestrationOperateScope,
   [CLOUD_PROJECTS_WS_METHODS.removePointer]: AuthOrchestrationOperateScope,
+  [CLOUD_PROJECTS_WS_METHODS.upsertSkill]: AuthOrchestrationOperateScope,
+  [CLOUD_PROJECTS_WS_METHODS.removeSkill]: AuthOrchestrationOperateScope,
   [CLOUD_PROJECTS_WS_METHODS.share]: AuthOrchestrationOperateScope,
   [CLOUD_PROJECTS_WS_METHODS.unshare]: AuthOrchestrationOperateScope,
 } as const;

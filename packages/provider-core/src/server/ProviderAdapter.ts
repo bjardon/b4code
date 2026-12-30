@@ -79,12 +79,22 @@ export const ProviderAdapterCloudProjectPointer = Schema.Struct({
 });
 export type ProviderAdapterCloudProjectPointer = typeof ProviderAdapterCloudProjectPointer.Type;
 
+export const ProviderAdapterCloudProjectSkill = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  description: Schema.String,
+  source: Schema.String,
+  filePaths: Schema.Array(Schema.String),
+});
+export type ProviderAdapterCloudProjectSkill = typeof ProviderAdapterCloudProjectSkill.Type;
+
 export const ProviderAdapterCloudProjectContext = Schema.Struct({
   cloudProjectId: Schema.String,
   name: Schema.String,
   description: Schema.String,
   instructions: Schema.String,
   pointers: Schema.Array(ProviderAdapterCloudProjectPointer),
+  skills: Schema.optional(Schema.Array(ProviderAdapterCloudProjectSkill)),
   updatedAt: Schema.Number,
 });
 export type ProviderAdapterCloudProjectContext = typeof ProviderAdapterCloudProjectContext.Type;

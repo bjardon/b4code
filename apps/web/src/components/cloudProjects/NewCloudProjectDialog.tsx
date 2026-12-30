@@ -108,7 +108,7 @@ export function NewCloudProjectDialog({ open, onOpenChange }: NewCloudProjectDia
             <DialogDescription>
               <T>
                 Create an Atlas-backed non-code project with persistent instructions, external
-                pointers, and sharing across Codex, Claude Code, and Antigravity.
+                pointers, project skills, and sharing across Codex, Claude Code, and Antigravity.
               </T>
             </DialogDescription>
           </DialogHeader>

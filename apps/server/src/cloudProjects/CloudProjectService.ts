@@ -2,13 +2,18 @@ import {
   type CloudProjectCreateInput,
   type CloudProjectDetail,
   type CloudProjectGetInput,
+  type CloudProjectGetSkillInput,
   type CloudProjectMember,
   type CloudProjectPointer,
   type CloudProjectRemovePointerInput,
+  type CloudProjectRemoveSkillInput,
   type CloudProjectShareInput,
+  type CloudProjectSkillDetail,
+  type CloudProjectSkillSummary,
   type CloudProjectUnshareInput,
   type CloudProjectUpdateInput,
   type CloudProjectUpsertPointerInput,
+  type CloudProjectUpsertSkillInput,
   type CloudProjectsAuthStartInput,
   type CloudProjectsAuthStartResult,
   type CloudProjectsConfigureInput,
@@ -89,6 +94,28 @@ export class CloudProjectService extends Context.Service<
       },
       CloudProjectsError
     >;
+    readonly getSkill: (
+      input: CloudProjectGetSkillInput,
+    ) => Effect.Effect<CloudProjectSkillDetail, CloudProjectsError>;
+    readonly upsertSkill: (input: CloudProjectUpsertSkillInput) => Effect.Effect<
+      {
+        readonly skill: CloudProjectSkillDetail;
+        readonly projectUpdatedAt: number;
+        readonly detail: CloudProjectDetail;
+      },
+      CloudProjectsError
+    >;
+    readonly removeSkill: (input: CloudProjectRemoveSkillInput) => Effect.Effect<
+      {
+        readonly removed: true;
+        readonly cloudProjectId: string;
+        readonly skillId: string;
+        readonly name: string;
+        readonly projectUpdatedAt: number;
+        readonly detail: CloudProjectDetail;
+      },
+      CloudProjectsError
+    >;
     readonly share: (input: CloudProjectShareInput) => Effect.Effect<
       {
         readonly member: CloudProjectMember;
@@ -120,6 +147,7 @@ const make = Effect.gen(function* () {
   const client = yield* AtlasMcpClient.AtlasMcpClient;
 
   const projectLocks = yield* KeyedLock.make<string>();
+  const detailSyncLocks = yield* KeyedLock.make<string>();
   const syncLock = yield* KeyedLock.make<string>();
   const lastSyncAtRef = yield* Ref.make<number | null>(null);
   const lastErrorRef = yield* Ref.make<string | null>(null);
@@ -247,22 +275,47 @@ const make = Effect.gen(function* () {
 
   const persistDetail = Effect.fn("CloudProjectService.persistDetail")(function* (
     wire: AtlasMcpClient.AtlasDetailWire,
+    preloadedSkills?: ReadonlyMap<string, CloudProjectSkillDetail>,
   ) {
     const local = yield* ensureLocalProject({
       cloudProjectId: wire.id,
       name: wire.name,
     });
-    const record = yield* store.upsertDetail({
-      detail: wire,
-      localProjectId: local.localProjectId,
-      workspaceRoot: local.workspaceRoot,
-    });
-    const detail: CloudProjectDetail = {
-      ...wire,
-      localProjectId: record.localProjectId,
-    };
-    yield* PubSub.publish(eventBus, { type: "detail", detail });
-    return detail;
+    const managedRoot = runtime.scratchDirectoryFor(wire.id);
+    return yield* detailSyncLocks.withLock(
+      wire.id,
+      Effect.gen(function* () {
+        const record = yield* store.upsertDetail({
+          detail: wire,
+          localProjectId: local.localProjectId,
+          workspaceRoot: managedRoot,
+        });
+        const effectiveSkills = record.skills ?? wire.skills;
+        yield* runtime
+          .syncSkills({
+            cloudProjectId: wire.id,
+            workspaceRoot: managedRoot,
+            skills: effectiveSkills,
+            ...(preloadedSkills !== undefined ? { preloadedSkills } : {}),
+          })
+          .pipe(
+            Effect.catchCause((cause) =>
+              Effect.logWarning("Could not sync Cloud Project skills to disk", {
+                cloudProjectId: wire.id,
+                cause,
+              }),
+            ),
+          );
+        const detail: CloudProjectDetail = CloudProjectStore.recordToDetail(record, {
+          allowLegacyNullSkills: true,
+        }) ?? {
+          ...wire,
+          localProjectId: record.localProjectId,
+        };
+        yield* PubSub.publish(eventBus, { type: "detail", detail });
+        return detail;
+      }),
+    );
   });
 
   const sync: CloudProjectService["Service"]["sync"] = syncLock.withLock(
@@ -284,7 +337,18 @@ const make = Effect.gen(function* () {
           workspaceRoot: local.workspaceRoot,
         });
       }
-      const removed = yield* store.pruneMissing(activeIds);
+      // Clear materialized skills while sync rows still exist; preserve rows if cleanup failed.
+      const existingBeforePrune = yield* store.list;
+      const preserveSyncIds = new Set<string>();
+      for (const record of existingBeforePrune) {
+        if (!activeIds.has(record.cloudProjectId)) {
+          const cleared = yield* runtime.clearSkills(record.cloudProjectId);
+          if (!cleared) {
+            preserveSyncIds.add(record.cloudProjectId);
+          }
+        }
+      }
+      const removed = yield* store.pruneMissing(activeIds, { preserveSyncIds });
       for (const record of removed) {
         if (record.localProjectId !== null) {
           // Only auto-delete local mirror when empty; archive if it still holds local threads.
@@ -448,6 +512,127 @@ const make = Effect.gen(function* () {
     };
   });
 
+  const getSkill: CloudProjectService["Service"]["getSkill"] = Effect.fn(
+    "CloudProjectService.getSkill",
+  )(function* (input) {
+    return yield* client.getSkill(input);
+  });
+
+  const upsertSkill: CloudProjectService["Service"]["upsertSkill"] = Effect.fn(
+    "CloudProjectService.upsertSkill",
+  )(function* (input) {
+    const result = yield* detailSyncLocks.withLock(
+      input.cloudProjectId,
+      Effect.gen(function* () {
+        if (input.createOnly === true && input.skillId === undefined) {
+          const normalizedTarget = input.name.trim().toLowerCase();
+          const latest = yield* client.getProject(input.cloudProjectId);
+          if (latest.skills.some((skill) => skill.name === normalizedTarget)) {
+            return yield* new CloudProjectsError({
+              code: "CONFLICT",
+              message: `A skill named "${normalizedTarget}" already exists in this project. Edit the existing skill instead.`,
+            });
+          }
+        }
+        return yield* client.upsertSkill(input);
+      }),
+    );
+    const skillSummary: CloudProjectSkillSummary = {
+      id: result.skill.id,
+      projectId: result.skill.projectId,
+      name: result.skill.name,
+      description: result.skill.description,
+      source: result.skill.source,
+      filePaths: result.skill.files.map((file) => file.path),
+      createdAt: result.skill.createdAt,
+      updatedAt: result.skill.updatedAt,
+    };
+    const wire = yield* client.getProject(input.cloudProjectId).pipe(
+      Effect.catch((error) =>
+        Effect.gen(function* () {
+          if (error.code !== "NETWORK_ERROR" && error.code !== "INTERNAL_ERROR") {
+            return yield* error;
+          }
+          yield* Effect.logWarning(
+            "Atlas saved skill but follow-up get_project failed; keeping cached detail stale for next refresh",
+            { cloudProjectId: input.cloudProjectId, error: error.message },
+          );
+          const cached = yield* store.getByCloudId(input.cloudProjectId);
+          const existing = Option.flatMap(cached, (record) =>
+            Option.fromNullishOr(CloudProjectStore.recordToDetail(record)),
+          );
+          if (Option.isNone(existing)) {
+            return yield* error;
+          }
+          const nextSkills = [
+            ...existing.value.skills.filter(
+              (skill) => skill.id !== skillSummary.id && skill.name !== skillSummary.name,
+            ),
+            skillSummary,
+          ].toSorted((left, right) => left.name.localeCompare(right.name));
+          const { localProjectId: _ignored, ...rest } = existing.value;
+          // Keep existing.updatedAt so the next run sees projectUpdatedAt > cached updatedAt and refreshes authoritatively.
+          return {
+            ...rest,
+            skills: nextSkills,
+          };
+        }),
+      ),
+    );
+    const detail = yield* persistDetail(wire, new Map([[result.skill.name, result.skill]]));
+    yield* publishStatus();
+    return {
+      skill: result.skill,
+      projectUpdatedAt: result.projectUpdatedAt,
+      detail,
+    };
+  });
+
+  const removeSkill: CloudProjectService["Service"]["removeSkill"] = Effect.fn(
+    "CloudProjectService.removeSkill",
+  )(function* (input) {
+    const result = yield* client.removeSkill(input);
+    const wire = yield* client.getProject(input.cloudProjectId).pipe(
+      Effect.catch((error) =>
+        Effect.gen(function* () {
+          if (error.code !== "NETWORK_ERROR" && error.code !== "INTERNAL_ERROR") {
+            return yield* error;
+          }
+          yield* Effect.logWarning(
+            "Atlas removed skill but follow-up get_project failed; keeping cached detail stale for next refresh",
+            { cloudProjectId: input.cloudProjectId, error: error.message },
+          );
+          const cached = yield* store.getByCloudId(input.cloudProjectId);
+          const existing = Option.flatMap(cached, (record) =>
+            Option.fromNullishOr(CloudProjectStore.recordToDetail(record)),
+          );
+          if (Option.isNone(existing)) {
+            return yield* error;
+          }
+          const nextSkills = existing.value.skills.filter(
+            (skill) => skill.id !== result.skillId && skill.name !== result.name,
+          );
+          const { localProjectId: _ignored, ...rest } = existing.value;
+          // Keep existing.updatedAt so the next run refreshes authoritatively from Atlas.
+          return {
+            ...rest,
+            skills: nextSkills,
+          };
+        }),
+      ),
+    );
+    const detail = yield* persistDetail(wire);
+    yield* publishStatus();
+    return {
+      removed: true as const,
+      cloudProjectId: result.projectId,
+      skillId: result.skillId,
+      name: result.name,
+      projectUpdatedAt: result.projectUpdatedAt,
+      detail,
+    };
+  });
+
   const share: CloudProjectService["Service"]["share"] = Effect.fn("CloudProjectService.share")(
     function* (input) {
       const result = yield* client.shareProject(input);
@@ -492,6 +677,9 @@ const make = Effect.gen(function* () {
     deleteProject,
     upsertPointer,
     removePointer,
+    getSkill,
+    upsertSkill,
+    removeSkill,
     share,
     unshare,
   });
