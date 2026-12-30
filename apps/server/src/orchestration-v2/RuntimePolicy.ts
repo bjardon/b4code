@@ -10,6 +10,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import * as CloudProjectRuntime from "../cloudProjects/CloudProjectRuntime.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ServerSettings from "../serverSettings.ts";
@@ -141,6 +142,9 @@ export const layerFromProjectStore: Layer.Layer<
     const agentEnvironment = yield* AgentSourceControlEnvironment.AgentSourceControlEnvironment;
     const workspaceFolders = yield* WorkspaceFolders.WorkspaceFolders;
     const providerInstances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
+    const cloudProjectRuntime = yield* Effect.serviceOption(
+      CloudProjectRuntime.CloudProjectRuntime,
+    );
     // The same ceiling the orchestrator enforces, fixed for the server's life.
     const serverSettings = yield* ServerSettings.ServerSettingsService;
     const { managedPolicy } = serverSettings;
@@ -186,6 +190,15 @@ export const layerFromProjectStore: Layer.Layer<
         };
         if (input.includeWorkspace === false)
           return ProviderAdapter.ProviderAdapterRuntimePolicy.make(policy);
+        const cloudProject = Option.isSome(cloudProjectRuntime)
+          ? yield* cloudProjectRuntime.value.resolveRunContext(input.thread.projectId)
+          : Option.none();
+        if (Option.isSome(cloudProject)) {
+          return ProviderAdapter.ProviderAdapterRuntimePolicy.make({
+            ...policy,
+            cloudProject: cloudProject.value,
+          });
+        }
         // The turn can still run in its own cwd, as a single-folder thread does.
         const readWorkspace = workspaceFolders
           .forThread({

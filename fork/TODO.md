@@ -31,3 +31,4 @@
 - [~] Links between servers renew themselves, so they no longer run out after 30 days. Live, not yet checked on the real machines.
 - [~] A sleeping sandbox wakes for its scheduled tasks and for news on the pull requests its threads watch. Live, not yet checked on the real machines.
 - [~] `deploy --all` and `doctor --all` cover the whole fleet from any machine. Not yet run against the live machines.
+- [~] Atlas-backed Cloud Projects: hub-anchored on Control Plane with Clerk OAuth 2.1 (PKCE S256, no DCR), unified sidebar with Cloud badges, inline Markdown instructions, pointers, owner sharing, de-coded threads, and automatic context + Atlas MCP injection across Codex, Claude Code, and Antigravity. Verified locally against a mock server; awaiting live Clerk sign-in on Control Plane.

@@ -136,6 +136,7 @@ export const PROJECT_SHELL_WIRE_POLICY = {
   title: "keep",
   hasCustomTitle: "keep",
   workspaceRoot: "keep",
+  cloudProjectId: "keep",
   repositoryIdentity: "keep",
   defaultModelSelection: "null",
   defaultThreadEnvMode: "keep",

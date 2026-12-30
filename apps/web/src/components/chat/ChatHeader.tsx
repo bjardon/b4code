@@ -278,7 +278,13 @@ export const ChatHeader = memo(function ChatHeader({
       if (!api) return;
       void api.contextMenu
         .show(
-          [{ id: "project-settings", label: gt`Project settings`, icon: "settings" }],
+          [
+            {
+              id: "project-settings",
+              label: activeProject?.cloudProjectId ? gt`Open Cloud Project` : gt`Project settings`,
+              icon: "settings",
+            },
+          ],
           { x: event.clientX, y: event.clientY },
           contextMenuSourceOf(event),
         )
@@ -315,6 +321,11 @@ export const ChatHeader = memo(function ChatHeader({
         showTitle={false}
         variant="cap-aligned"
       />
+      {activeProject.cloudProjectId ? (
+        <span className="shrink-0 rounded bg-info/12 px-1.5 py-0.5 text-3xs font-medium leading-none text-info">
+          <T>Cloud</T>
+        </span>
+      ) : null}
     </>
   ) : null;
   return (
@@ -333,7 +344,26 @@ export const ChatHeader = memo(function ChatHeader({
         {activeProject ? (
           <>
             <WorkspaceBreadcrumbItem className="shrink">
-              {onNewThreadInProject === undefined ? (
+              {activeProject.cloudProjectId && onOpenProjectSettings ? (
+                <SharedTooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      aria-label={gt`Open Cloud Project ${{ project: activeProjectName }}`}
+                      onClick={onOpenProjectSettings}
+                      className="inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1.5 rounded-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                      data-abandons-rename
+                    />
+                  }
+                  label={
+                    <T>
+                      Open <Var>{activeProjectName}</Var> instructions &amp; pointers
+                    </T>
+                  }
+                >
+                  {projectLabel}
+                </SharedTooltipTrigger>
+              ) : onNewThreadInProject === undefined ? (
                 <SharedTooltipTrigger
                   render={
                     <span className="inline-flex min-w-0 max-w-full items-center gap-1.5 text-muted-foreground" />

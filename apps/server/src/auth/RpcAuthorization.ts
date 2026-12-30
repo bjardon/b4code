@@ -1,5 +1,6 @@
 import { AssetCreateUrlInput } from "@t3tools/contracts/assets";
 import { BOAT_SANDBOX_WS_METHODS } from "@t3tools/contracts/boatSandbox";
+import { CLOUD_PROJECTS_WS_METHODS } from "@t3tools/contracts/cloudProjects";
 import { HUB_WS_METHODS } from "@t3tools/contracts/hub";
 import {
   authScopeRequiredResponse,
@@ -118,6 +119,9 @@ export const RPC_REQUIRED_SCOPES = {
   // Whoever attaches flushes this machine before it stops, so it must be the hub.
   [HUB_WS_METHODS.attach]: AuthEnvironmentMaintainScope,
   [HUB_WS_METHODS.respond]: AuthEnvironmentMaintainScope,
+  [CLOUD_PROJECTS_WS_METHODS.subscribe]: AuthOrchestrationReadScope,
+  [CLOUD_PROJECTS_WS_METHODS.status]: AuthOrchestrationReadScope,
+  [CLOUD_PROJECTS_WS_METHODS.get]: AuthOrchestrationReadScope,
   [WS_METHODS.peerLinksList]: AuthAccessReadScope,
   // Names only, so a client that reads threads can open a linked environment's.
   [WS_METHODS.peerLinksNames]: AuthOrchestrationReadScope,

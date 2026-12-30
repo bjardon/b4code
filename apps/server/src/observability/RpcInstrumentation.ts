@@ -1,4 +1,5 @@
 import { BOAT_SANDBOX_WS_METHODS } from "@t3tools/contracts/boatSandbox";
+import { CLOUD_PROJECTS_WS_METHODS } from "@t3tools/contracts/cloudProjects";
 import { HUB_WS_METHODS } from "@t3tools/contracts/hub";
 import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts/orchestrationV2";
 import { WS_METHODS, WsRpcGroup } from "@t3tools/contracts/rpc";
@@ -100,6 +101,21 @@ const RPC_AGGREGATES = {
   [HUB_WS_METHODS.putWorkspace]: "hub",
   [HUB_WS_METHODS.attach]: "hub",
   [HUB_WS_METHODS.respond]: "hub",
+  [CLOUD_PROJECTS_WS_METHODS.subscribe]: "cloudProjects",
+  [CLOUD_PROJECTS_WS_METHODS.status]: "cloudProjects",
+  [CLOUD_PROJECTS_WS_METHODS.configure]: "cloudProjects",
+  [CLOUD_PROJECTS_WS_METHODS.authStart]: "cloudProjects",
+  [CLOUD_PROJECTS_WS_METHODS.authComplete]: "cloudProjects",
+  [CLOUD_PROJECTS_WS_METHODS.authSignOut]: "cloudProjects",
+  [CLOUD_PROJECTS_WS_METHODS.sync]: "cloudProjects",
+  [CLOUD_PROJECTS_WS_METHODS.get]: "cloudProjects",
+  [CLOUD_PROJECTS_WS_METHODS.create]: "cloudProjects",
+  [CLOUD_PROJECTS_WS_METHODS.update]: "cloudProjects",
+  [CLOUD_PROJECTS_WS_METHODS.delete]: "cloudProjects",
+  [CLOUD_PROJECTS_WS_METHODS.upsertPointer]: "cloudProjects",
+  [CLOUD_PROJECTS_WS_METHODS.removePointer]: "cloudProjects",
+  [CLOUD_PROJECTS_WS_METHODS.share]: "cloudProjects",
+  [CLOUD_PROJECTS_WS_METHODS.unshare]: "cloudProjects",
   [WS_METHODS.serverGetSettings]: "server",
   [WS_METHODS.threadHandoffOptions]: "threadHandoff",
   [WS_METHODS.threadHandoffStart]: "threadHandoff",

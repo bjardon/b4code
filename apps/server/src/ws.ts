@@ -355,6 +355,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as PullRequestSyncReactor from "./orchestration-v2/PullRequestSyncReactor.ts";
 import * as SourceControlDiscovery from "./sourceControl/SourceControlDiscovery.ts";
 import * as BoatSandboxes from "./boat/BoatSandboxes.ts";
+import * as CloudProjectRuntime from "./cloudProjects/CloudProjectRuntime.ts";
+import * as CloudProjectsRpcs from "./cloudProjects/CloudProjectsRpcs.ts";
 import * as HubRpcs from "./hub/HubRpcs.ts";
 import * as OtlpEndpointCheck from "./observability/OtlpEndpointCheck.ts";
 import * as TextGenerators from "./textGeneration/TextGenerators.ts";
@@ -1548,11 +1550,28 @@ function readClientOwners(
 
 const enrichProjectShells = Effect.fn("ws.orchestrationV2.enrichProjectShells")(
   (projects: ReadonlyArray<OrchestrationProjectShell>) =>
-    Effect.flatMap(ProjectEnrichmentService.ProjectEnrichmentService, (projectEnrichment) =>
-      Effect.forEach(
+    Effect.gen(function* () {
+      const projectEnrichment = yield* ProjectEnrichmentService.ProjectEnrichmentService;
+      const cloudProjectRuntime = yield* Effect.serviceOption(
+        CloudProjectRuntime.CloudProjectRuntime,
+      );
+      const enriched = yield* Effect.forEach(
         projects,
-        (project) =>
-          projectEnrichment.getAvailable(project.workspaceRoot).pipe(
+        (project) => {
+          const cloudProjectId = Option.isSome(cloudProjectRuntime)
+            ? (cloudProjectRuntime.value.cloudProjectIdForLocal(project.id) ?? null)
+            : null;
+          if (cloudProjectId !== null) {
+            return Effect.succeed({
+              project: {
+                ...project,
+                cloudProjectId,
+                repositoryIdentity: null,
+              },
+              repositoryIdentityResolved: true,
+            });
+          }
+          return projectEnrichment.getAvailable(project.workspaceRoot).pipe(
             Effect.map((enrichment) => ({
               project: {
                 ...project,
@@ -1560,17 +1579,17 @@ const enrichProjectShells = Effect.fn("ws.orchestrationV2.enrichProjectShells")(
               },
               repositoryIdentityResolved: enrichment.repositoryIdentityResolved,
             })),
-          ),
+          );
+        },
         { concurrency: 16 },
-      ).pipe(
-        Effect.map((enriched) => ({
-          projects: enriched.map((entry) => entry.project),
-          resolvedRepositoryIdentityRoots: enriched
-            .filter((entry) => entry.repositoryIdentityResolved)
-            .map((entry) => entry.project.workspaceRoot),
-        })),
-      ),
-    ),
+      );
+      return {
+        projects: enriched.map((entry) => entry.project),
+        resolvedRepositoryIdentityRoots: enriched
+          .filter((entry) => entry.repositoryIdentityResolved)
+          .map((entry) => entry.project.workspaceRoot),
+      };
+    }),
 );
 
 export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subscribeThread")(
@@ -3576,6 +3595,7 @@ const layerWsRpc = (
         const otlpEndpointCheck = yield* OtlpEndpointCheck.OtlpEndpointCheck;
         const boatSandboxes = yield* Effect.serviceOption(BoatSandboxes.BoatSandboxes);
         const hubHandlers = yield* HubRpcs.handlers;
+        const cloudProjectsHandlers = yield* CloudProjectsRpcs.handlers;
         const boatUnavailable = Effect.fail(
           new BoatSandboxError({ message: "This server does not power boat sandboxes." }),
         );
@@ -4506,6 +4526,7 @@ const layerWsRpc = (
           [WS_METHODS.serverGetWrappedHistory]: () => wrapped.read(),
           [WS_METHODS.serverCheckOtlpEndpoint]: (input) => otlpEndpointCheck.check(input),
           ...hubHandlers,
+          ...cloudProjectsHandlers,
           [BOAT_SANDBOX_WS_METHODS.list]: (_input) =>
             Option.match(boatSandboxes, {
               onNone: () => Effect.succeed({ sandboxes: [] }),
@@ -5370,6 +5391,11 @@ export const layer = Layer.unwrap(
     // b4-code: optional so harnesses that never power sandboxes build without them.
     const boatServices = Context.mergeAll(
       yield* HubRpcs.services,
+      yield* CloudProjectsRpcs.services,
+      Option.match(yield* Effect.serviceOption(CloudProjectRuntime.CloudProjectRuntime), {
+        onNone: () => Context.empty(),
+        onSome: (service) => Context.make(CloudProjectRuntime.CloudProjectRuntime, service),
+      }),
       Option.match(yield* Effect.serviceOption(BoatSandboxes.BoatSandboxes), {
         onNone: () => Context.empty(),
         onSome: (service) => Context.make(BoatSandboxes.BoatSandboxes, service),

@@ -43,6 +43,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import { deletedProjectOverridePatch } from "../provider/ProjectSettingsOverrideSweep.ts";
 import { makeIsManagedWorktreePath } from "../worktreesDirectory.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import * as CloudProjectRuntime from "../cloudProjects/CloudProjectRuntime.ts";
 import * as ProjectEnrichmentService from "./ProjectEnrichmentService.ts";
 import { makeIsWorktreeContainer } from "./worktreeContainer.ts";
 import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
@@ -220,6 +221,11 @@ export const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const cloudProjectRuntime = yield* Effect.serviceOption(CloudProjectRuntime.CloudProjectRuntime);
+  const cloudProjectIdOf = (projectId: ProjectId) =>
+    Option.isSome(cloudProjectRuntime)
+      ? (cloudProjectRuntime.value.cloudProjectIdForLocal(projectId) ?? null)
+      : null;
   const isManagedWorktreePath = yield* makeIsManagedWorktreePath;
   const isWorktreeContainer = yield* makeIsWorktreeContainer.pipe(
     Effect.provide(ProcessRunner.layer),
@@ -232,24 +238,28 @@ export const make = Effect.gen(function* () {
   const toProject = (
     row: ProjectStore.ProjectRow,
     enrichment: ProjectEnrichmentService.ProjectEnrichment | null,
-  ): Project => ({
-    id: row.projectId,
-    title: row.title,
-    workspaceRoot: row.workspaceRoot,
-    repositoryIdentity: enrichment?.repositoryIdentity ?? null,
-    faviconPath: row.faviconPath ?? enrichment?.faviconPath ?? null,
-    defaultModelSelection: row.defaultModelSelection,
-    defaultThreadEnvMode: row.defaultThreadEnvMode,
-    autoPull: row.autoPull,
-    projectIcon: row.projectIcon,
-    scripts: row.scripts,
-    trackedFolders: row.trackedFolders,
-    pinnedAt: row.pinnedAt,
-    archivedAt: row.archivedAt,
-    createdAt: row.createdAt,
-    updatedAt: row.updatedAt,
-    deletedAt: row.deletedAt,
-  });
+  ): Project => {
+    const cloudProjectId = cloudProjectIdOf(row.projectId);
+    return {
+      id: row.projectId,
+      title: row.title,
+      workspaceRoot: row.workspaceRoot,
+      ...(cloudProjectId !== null ? { cloudProjectId } : {}),
+      repositoryIdentity: cloudProjectId !== null ? null : (enrichment?.repositoryIdentity ?? null),
+      faviconPath: row.faviconPath ?? enrichment?.faviconPath ?? null,
+      defaultModelSelection: row.defaultModelSelection,
+      defaultThreadEnvMode: row.defaultThreadEnvMode,
+      autoPull: row.autoPull,
+      projectIcon: row.projectIcon,
+      scripts: row.scripts,
+      trackedFolders: row.trackedFolders,
+      pinnedAt: row.pinnedAt,
+      archivedAt: row.archivedAt,
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
+      deletedAt: row.deletedAt,
+    };
+  };
 
   // Clients read `trackedFolders` off the project, so the stored list is brought back in step
   // with the disk when a project is read, at most this often. Server work reads the disk itself.
@@ -293,7 +303,7 @@ export const make = Effect.gen(function* () {
   });
 
   const hydrate = Effect.fn("ProjectService.hydrate")(function* (row: ProjectStore.ProjectRow) {
-    if (row.deletedAt === null) {
+    if (row.deletedAt === null && cloudProjectIdOf(row.projectId) === null) {
       yield* syncFolders(row).pipe(Effect.ignoreCause({ log: true }), Effect.forkIn(scope));
     }
     const enrichment =
@@ -1032,13 +1042,22 @@ export const make = Effect.gen(function* () {
     },
   );
 
-  const enrichShell = (shell: OrchestrationProjectShell) =>
-    projectEnrichment.getAvailable(shell.workspaceRoot).pipe(
+  const enrichShell = (shell: OrchestrationProjectShell) => {
+    const cloudProjectId = cloudProjectIdOf(shell.id);
+    if (cloudProjectId !== null) {
+      return Effect.succeed({
+        ...shell,
+        cloudProjectId,
+        repositoryIdentity: null,
+      });
+    }
+    return projectEnrichment.getAvailable(shell.workspaceRoot).pipe(
       Effect.map((enrichment) => ({
         ...shell,
         repositoryIdentity: enrichment.repositoryIdentity,
       })),
     );
+  };
 
   const getShell: ProjectService["Service"]["getShell"] = Effect.fn("ProjectService.getShell")(
     function* (projectId) {

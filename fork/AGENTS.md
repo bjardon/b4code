@@ -15,7 +15,7 @@ The root `AGENTS.md` is upstream's guide and stays the guide for the code itself
 This file wins where the two conflict:
 
 - **Bruno is the maintainer.** Read "we", "us", and "maintainers" in upstream's guide as Bruno.
-- **Surfaces.** The fork runs as a server, and B4 Code (the fork's desktop build, client only) and the browser are its own clients. The official T3 Code desktop and mobile apps connect too. Server changes reach every client. UI changes only appear in B4 Code and the browser. Say which surface a change lands on. Providers in use are Claude, Codex, and Cursor. Other adapters don't need a decision.
+- **Surfaces.** The fork runs as a server, and B4 Code (the fork's desktop build, client only) and the browser (desktop and mobile web) are its own clients. The native mobile apps (`apps/mobile` and `apps/mobile-nitro`) are out of scope for this fork—do not build or maintain native mobile UI parity; mobile access uses the web app in a mobile browser, so keep web UI responsive on narrow viewports. Server changes reach every connected client; UI changes land in B4 Code and the browser. Say which surface a change lands on. Providers in use are Claude, Codex, Antigravity, and Cursor. Other adapters don't need a decision.
 - **Docs.** Fork knowledge goes in `fork/` or the devlog, never `docs/`. Changing upstream's docs only creates rebase conflicts.
 - **Pull requests.** Nothing goes to `pingdotgg/t3code`. The fork ships by landing on `main`, not through pull requests.
 

@@ -410,13 +410,13 @@ function SidebarThreadTooltip({
             </div>
           </div>
         ) : null}
-        {thread.branch ? (
+        {!project?.cloudProjectId && thread.branch ? (
           <div className="flex min-w-0 items-center gap-2">
             <GitBranchIcon className="size-3 shrink-0 stroke-muted-foreground" />
             <MiddleTruncate value={thread.branch} className="flex" />
           </div>
         ) : null}
-        {worktreePath ? (
+        {!project?.cloudProjectId && worktreePath ? (
           <div className="flex min-w-0 items-center gap-2">
             <FolderGit2Icon className="size-3 shrink-0 stroke-muted-foreground" />
             <MiddleTruncate value={formatWorktreePathForDisplay(worktreePath)} className="flex" />

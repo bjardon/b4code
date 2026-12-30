@@ -5,6 +5,7 @@ import { OrchestrationV2ThreadBoundedSnapshot } from "@t3tools/contracts/orchest
 import { dedupeHistoryPageBodies } from "@t3tools/shared/orchestrationV2DedupedBodies";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
@@ -24,6 +25,7 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { traceLocalHandlerWork } from "../cloud/traceRelayRequest.ts";
 import { matchesIfNoneMatch } from "../httpConditional.ts";
 import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
+import * as CloudProjectRuntime from "../cloudProjects/CloudProjectRuntime.ts";
 import * as ProjectEnrichmentService from "../project/ProjectEnrichmentService.ts";
 import {
   buildBoundedThreadProjection,
@@ -73,20 +75,34 @@ export const layer = HttpApiBuilder.group(
     const applicationEvents = yield* OrchestrationEventStore.OrchestrationEventStore;
     const projectStore = yield* ProjectStore.ProjectStoreV2;
     const projectEnrichment = yield* ProjectEnrichmentService.ProjectEnrichmentService;
+    const cloudProjectRuntime = yield* Effect.serviceOption(
+      CloudProjectRuntime.CloudProjectRuntime,
+    );
     const digest = yield* Digest.Digest;
 
     const enrichProjectShells = Effect.fn("http.orchestration.enrichProjectShells")(
       (projects: ReadonlyArray<OrchestrationProjectShell>) =>
         Effect.forEach(
           projects,
-          (project) =>
+          (project) => {
+            const cloudProjectId = Option.isSome(cloudProjectRuntime)
+              ? (cloudProjectRuntime.value.cloudProjectIdForLocal(project.id) ?? null)
+              : null;
+            if (cloudProjectId !== null) {
+              return Effect.succeed({
+                ...project,
+                cloudProjectId,
+                repositoryIdentity: null,
+              });
+            }
             // Use available enrichment only; git probes can take a minute and exceed shell-snapshot budgets.
-            projectEnrichment.getAvailable(project.workspaceRoot).pipe(
+            return projectEnrichment.getAvailable(project.workspaceRoot).pipe(
               Effect.map((enrichment) => ({
                 ...project,
                 repositoryIdentity: enrichment.repositoryIdentity,
               })),
-            ),
+            );
+          },
           { concurrency: 16 },
         ),
     );

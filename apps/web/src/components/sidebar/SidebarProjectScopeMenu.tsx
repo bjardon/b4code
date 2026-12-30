@@ -4,7 +4,14 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { EnvironmentMachineKind } from "@t3tools/contracts/environment";
 import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
 import { part, plural, T, useGT } from "gt-react";
-import { CheckIcon, FolderIcon, FolderPlusIcon, ListFilterIcon, SettingsIcon } from "lucide-react";
+import {
+  CheckIcon,
+  CloudIcon,
+  FolderIcon,
+  FolderPlusIcon,
+  ListFilterIcon,
+  SettingsIcon,
+} from "lucide-react";
 import {
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
@@ -40,6 +47,7 @@ import { TooltipScrollDismissArea } from "../ui/tooltip";
 import { SidebarHeaderIconButton } from "./SidebarThreadHeader";
 
 const ALL_PROJECTS_SCOPE_VALUE = "all";
+const NEW_CLOUD_PROJECT_SCOPE_ITEM_VALUE = "new-cloud-project";
 
 const EMPTY_PROJECT_GROUP_MAP: ReadonlyMap<string, SidebarProjectSnapshot> = new Map();
 const EMPTY_STRING_SET: ReadonlySet<string> = new Set();
@@ -80,6 +88,7 @@ export interface SidebarProjectScopeMenuProps {
   readonly onToggleProjectScopeKey: (key: string) => void;
   readonly onOpenProjectSettings: (projectGroup: SidebarProjectSnapshot) => void;
   readonly onOpenAddProject: () => void;
+  readonly onOpenNewCloudProject?: () => void;
 }
 
 /**
@@ -102,6 +111,7 @@ export function SidebarProjectScopeMenu({
   onToggleProjectScopeKey,
   onOpenProjectSettings,
   onOpenAddProject,
+  onOpenNewCloudProject,
 }: SidebarProjectScopeMenuProps) {
   const gt = useGT();
   const selected = environments.filter(
@@ -143,6 +153,7 @@ export function SidebarProjectScopeMenu({
   // without allocating row maps or search sets.
   const baseKeys: readonly string[] = [
     ADD_PROJECT_SCOPE_ITEM_VALUE,
+    ...(onOpenNewCloudProject ? [NEW_CLOUD_PROJECT_SCOPE_ITEM_VALUE] : []),
     ALL_PROJECTS_SCOPE_VALUE,
     ...scopeGroups.map((project) => project.projectKey),
   ];
@@ -171,7 +182,11 @@ export function SidebarProjectScopeMenu({
     !hasPopupContent || normalizedQuery.length === 0
       ? orderedKeys
       : orderedKeys.filter((key) => {
-          if (key === ALL_PROJECTS_SCOPE_VALUE || key === ADD_PROJECT_SCOPE_ITEM_VALUE) {
+          if (
+            key === ALL_PROJECTS_SCOPE_VALUE ||
+            key === ADD_PROJECT_SCOPE_ITEM_VALUE ||
+            key === NEW_CLOUD_PROJECT_SCOPE_ITEM_VALUE
+          ) {
             return false;
           }
           const project = projectGroupByScopeKey.get(key);
@@ -183,6 +198,7 @@ export function SidebarProjectScopeMenu({
 
   const labelForKey = (key: string) => {
     if (key === ADD_PROJECT_SCOPE_ITEM_VALUE) return gt`Add project`;
+    if (key === NEW_CLOUD_PROJECT_SCOPE_ITEM_VALUE) return gt`New Cloud Project`;
     if (key === ALL_PROJECTS_SCOPE_VALUE) return gt`All projects`;
     return projectGroupByScopeKey.get(key)?.displayName ?? key;
   };
@@ -207,6 +223,11 @@ export function SidebarProjectScopeMenu({
     if (key === ADD_PROJECT_SCOPE_ITEM_VALUE) {
       dispatchMenu({ type: "open-changed", open: false });
       onOpenAddProject();
+      return;
+    }
+    if (key === NEW_CLOUD_PROJECT_SCOPE_ITEM_VALUE) {
+      dispatchMenu({ type: "open-changed", open: false });
+      onOpenNewCloudProject?.();
       return;
     }
     if (key === ALL_PROJECTS_SCOPE_VALUE) {
@@ -257,6 +278,7 @@ export function SidebarProjectScopeMenu({
         if (!key) return;
         if (
           key !== ADD_PROJECT_SCOPE_ITEM_VALUE &&
+          key !== NEW_CLOUD_PROJECT_SCOPE_ITEM_VALUE &&
           key !== ALL_PROJECTS_SCOPE_VALUE &&
           eventDetails.event instanceof MouseEvent &&
           eventDetails.event.shiftKey
@@ -382,7 +404,10 @@ export function SidebarProjectScopeMenu({
           aria-label={gt`Projects`}
           renderItem={(key, index) => {
             const label = labelForKey(key);
-            if (key === ADD_PROJECT_SCOPE_ITEM_VALUE) {
+            if (
+              key === ADD_PROJECT_SCOPE_ITEM_VALUE ||
+              key === NEW_CLOUD_PROJECT_SCOPE_ITEM_VALUE
+            ) {
               return (
                 <ComboboxItem
                   key={key}
@@ -392,11 +417,15 @@ export function SidebarProjectScopeMenu({
                   hideIndicator
                   value={key}
                 >
-                  <FolderPlusIcon className="size-4 shrink-0" />
+                  {key === NEW_CLOUD_PROJECT_SCOPE_ITEM_VALUE ? (
+                    <CloudIcon className="size-4 shrink-0 text-info" />
+                  ) : (
+                    <FolderPlusIcon className="size-4 shrink-0" />
+                  )}
                   <span dir="auto" className="min-w-0 truncate text-sm">
                     {label}
                   </span>
-                  {/* Keeps "Add project" as tall as the project rows. */}
+                  {/* Keeps action rows as tall as the project rows. */}
                   <span className="ml-auto size-7 shrink-0 sm:size-6" />
                 </ComboboxItem>
               );
@@ -438,7 +467,12 @@ export function SidebarProjectScopeMenu({
                 >
                   {label}
                 </span>
-                {project && showProjectEnvironments ? (
+                {project?.cloudProjectId ? (
+                  <span className="shrink-0 rounded bg-info/12 px-1.5 py-0.5 text-3xs font-medium leading-none text-info">
+                    <T>Cloud</T>
+                  </span>
+                ) : null}
+                {project && !project.cloudProjectId && showProjectEnvironments ? (
                   <ProjectEnvironmentBadge
                     group={project}
                     primaryEnvironmentId={primaryEnvironmentId}

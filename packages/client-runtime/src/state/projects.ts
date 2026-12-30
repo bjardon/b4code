@@ -176,6 +176,12 @@ export function isScratchProject(
   );
 }
 
+export function isCloudProject(
+  project: { readonly cloudProjectId?: string | null | undefined } | null | undefined,
+): boolean {
+  return typeof project?.cloudProjectId === "string" && project.cloudProjectId.length > 0;
+}
+
 export function inferProjectTitleFromPath(value: string): string {
   const normalized = normalizeProjectPathForDispatch(value);
   const absolutePath = splitAbsolutePath(normalized);

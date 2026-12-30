@@ -231,7 +231,10 @@ import {
 } from "@t3tools/provider-core/server/subagentProjection";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
-import { buildWorkspaceInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
+import {
+  buildCloudProjectInstructionChunks,
+  buildWorkspaceInstructions,
+} from "@t3tools/provider-core/server/runtimeInstructions";
 
 import {
   CODEX_DRIVER_KIND,
@@ -1068,6 +1071,9 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapter.buildCodexTurnS
               model: input.modelSelection.model,
               reasoningEffort: effort ?? undefined,
               agentFeedback: input.agentFeedback ?? "off",
+              ...(input.runtimePolicy.cloudProject !== undefined
+                ? { pullRequestLinking: false }
+                : {}),
             },
             {
               browser: input.browserToolsAvailable ?? true,
@@ -1083,12 +1089,23 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapter.buildCodexTurnS
       workspaceInstructions === ""
         ? undefined
         : { t3_code_workspace: { kind: "application" as const, value: workspaceInstructions } };
+    const cloudProjectChunks = buildCloudProjectInstructionChunks(input.runtimePolicy);
+    const cloudProjectContext =
+      cloudProjectChunks.length === 0
+        ? undefined
+        : Object.fromEntries(
+            cloudProjectChunks.map((chunk, index) => [
+              `b4_cloud_project_${String(index + 1).padStart(2, "0")}`,
+              { kind: "application" as const, value: chunk },
+            ]),
+          );
     const additionalContext =
       t3Context === undefined &&
       workspaceContext === undefined &&
+      cloudProjectContext === undefined &&
       Object.keys(appContext).length === 0
         ? undefined
-        : { ...t3Context, ...workspaceContext, ...appContext };
+        : { ...t3Context, ...workspaceContext, ...cloudProjectContext, ...appContext };
     return yield* decodeCodexTurnStartParams({
       threadId: input.nativeThreadId,
       input: input.codexInput,

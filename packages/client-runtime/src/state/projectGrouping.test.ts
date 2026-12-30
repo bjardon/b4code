@@ -452,4 +452,25 @@ describe("project pins and archives", () => {
     expect(partial).toMatchObject({ pinned: true, archived: false });
     expect(group({ ...local, archivedAt: at }, { ...other, archivedAt: at }).archived).toBe(true);
   });
+
+  it("keys Cloud Projects by cloudProjectId across environments in every grouping mode", () => {
+    const hub = makeProject("hub-cloud", "/home/control/.b4-code/cloud-projects/atlas_1", {
+      title: "Home Renovation",
+      cloudProjectId: "atlas_1",
+    });
+    const other = makeProject("other-cloud", "/home/laptop/.b4-code/cloud-projects/atlas_1", {
+      environmentId: remote,
+      title: "Home Renovation",
+      cloudProjectId: "atlas_1",
+    });
+    for (const mode of ["repository", "repository_path", "separate"] as const) {
+      const groups = buildProjectGroups({
+        projects: [hub, other],
+        settings: settings(mode),
+      });
+      expect(groups).toHaveLength(1);
+      expect(groups[0]?.key).toBe("\0cloud-project:atlas_1");
+      expect(groups[0]?.members).toHaveLength(2);
+    }
+  });
 });

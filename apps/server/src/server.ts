@@ -121,6 +121,7 @@ import * as PeerForwarding from "./peer/PeerForwarding.ts";
 import * as BoatDatabaseGuard from "./boat/BoatDatabaseGuard.ts";
 import * as BoatIdleKeeper from "./boat/BoatIdleKeeper.ts";
 import * as BoatSandboxes from "./boat/BoatSandboxes.ts";
+import * as CloudProjectsLayer from "./cloudProjects/CloudProjectsLayer.ts";
 import * as HubLayer from "./hub/HubLayer.ts";
 import * as RemoteDelegation from "./peer/RemoteDelegation.ts";
 import * as PeerClientPairing from "./peer/PeerClientPairing.ts";
@@ -1071,6 +1072,7 @@ const layerMakeRoutes = Layer.mergeAll(
     ServerHttp.layerStaticAndDevRoute,
     Ws.layer,
     HubLayer.layerRoutes,
+    CloudProjectsLayer.layerRoutes,
     speechStreamRouteLayer,
     SpeechSynthesisStreams.speechSynthesisAudioRouteLayer,
   ),
@@ -1137,8 +1139,8 @@ const layerMakeRoutes = Layer.mergeAll(
     ),
   ),
   Layer.provide(PreviewBrowser.layer),
-  // b4-code: moves work between linked machines, and on a control plane forwards clients to them.
-  Layer.provide(HubLayer.layer),
+  // b4-code: moves work between linked machines, runs the control plane, and syncs Atlas Cloud Projects.
+  Layer.provide(Layer.merge(HubLayer.layer, CloudProjectsLayer.layerService)),
   // Links to other environments, shared by clients (WebSocket) and agents (/mcp).
   Layer.provide(
     Layer.mergeAll(PeerForwarding.layer, PeerThreadRelay.layer, PeerClientPairing.layer).pipe(
@@ -1548,6 +1550,9 @@ export const layerApplication = Layer.unwrap(
         CommandRelay.layer.pipe(
           Layer.provideMerge(McpGateway.layer),
           Layer.provideMerge(McpClientOAuth.layer.pipe(Layer.provide(ServerSecretStore.layer))),
+          Layer.provideMerge(
+            CloudProjectsLayer.layerBase.pipe(Layer.provide(ServerSecretStore.layer)),
+          ),
         ),
       ),
       Layer.provideMerge(AgentMcpServers.layer.pipe(Layer.provide(layerServerSettings))),

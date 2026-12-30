@@ -277,6 +277,7 @@ import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
 import { SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
+import { NewCloudProjectDialog } from "./cloudProjects/NewCloudProjectDialog";
 import { SidebarProjectScopeMenu } from "./sidebar/SidebarProjectScopeMenu";
 import {
   composerDraftHasUserContent,
@@ -1381,10 +1382,22 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const routeDraftIdForRows = routeTarget?.kind === "draft" ? routeTarget.draftId : null;
   const draftTerminalLabels = useDraftTerminalLabels();
 
+  const [newCloudProjectOpen, setNewCloudProjectOpen] = useState(false);
+  const openNewCloudProjectDialog = useStableCallback(() => {
+    setNewCloudProjectOpen(true);
+  });
+
   const openProjectSettings = useStableCallback(
     (projectGroup: SidebarProjectSnapshot, projectRef?: ScopedProjectRef) => {
       if (isMobile) {
         setOpenMobile(false);
+      }
+      if (projectGroup.cloudProjectId) {
+        void router.navigate({
+          to: "/cloud-projects/$cloudProjectId",
+          params: { cloudProjectId: projectGroup.cloudProjectId },
+        });
+        return;
       }
       void router.navigate({
         to: "/projects/$projectKey",
@@ -1437,11 +1450,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       const api = readLocalApi();
       if (!api) return;
       void (async () => {
+        const isCloud = Boolean(group.cloudProjectId);
         const clicked = await settlePromise(() =>
           api.contextMenu.show(
             [
               { id: "new-thread", label: gt`New thread` },
-              { id: "copy-path", label: gt`Copy path` },
+              ...(isCloud ? [] : [{ id: "copy-path", label: gt`Copy path` }]),
               ...(canPinProject(group)
                 ? [
                     group.pinned
@@ -1449,7 +1463,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       : { id: "pin", label: gt`Pin project`, icon: "pin" },
                   ]
                 : []),
-              { id: "project-settings", label: gt`Project settings`, icon: "settings" },
+              {
+                id: "project-settings",
+                label: isCloud ? gt`Open Cloud Project` : gt`Project settings`,
+                icon: "settings",
+              },
             ],
             position,
             source,
@@ -3833,6 +3851,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   onToggleProjectScopeKey={toggleProjectScopeKey}
                   onOpenProjectSettings={openProjectSettings}
                   onOpenAddProject={openAddProjectCommandPalette}
+                  onOpenNewCloudProject={openNewCloudProjectDialog}
                 />
               }
               onNewThread={handleNewThreadClick}
@@ -4315,6 +4334,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               onDropProject={dropProject}
                               onToggle={toggleProjectFolder}
                               onNewThread={startThreadInProjectFolder}
+                              onOpenCloudProject={openProjectSettings}
                               onContextMenu={handleProjectFolderContextMenu}
                             />,
                           );
@@ -4511,6 +4531,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         </SidebarGroup>
       </SidebarContent>
       <SidebarChromeFooter isElectron={isElectron} />
+      <NewCloudProjectDialog open={newCloudProjectOpen} onOpenChange={setNewCloudProjectOpen} />
     </SidebarFolderDrop>
   );
 }

@@ -70,6 +70,25 @@ export const ProviderAdapterRuntimeWorkspace = Schema.Struct({
 });
 export type ProviderAdapterRuntimeWorkspace = typeof ProviderAdapterRuntimeWorkspace.Type;
 
+export const ProviderAdapterCloudProjectPointer = Schema.Struct({
+  id: Schema.String,
+  tool: Schema.String,
+  label: Schema.String,
+  ref: Schema.String,
+  hint: Schema.String,
+});
+export type ProviderAdapterCloudProjectPointer = typeof ProviderAdapterCloudProjectPointer.Type;
+
+export const ProviderAdapterCloudProjectContext = Schema.Struct({
+  cloudProjectId: Schema.String,
+  name: Schema.String,
+  description: Schema.String,
+  instructions: Schema.String,
+  pointers: Schema.Array(ProviderAdapterCloudProjectPointer),
+  updatedAt: Schema.Number,
+});
+export type ProviderAdapterCloudProjectContext = typeof ProviderAdapterCloudProjectContext.Type;
+
 export const ProviderAdapterRuntimePolicy = Schema.Struct({
   runtimeMode: RuntimeMode,
   interactionMode: ProviderInteractionMode,
@@ -82,6 +101,8 @@ export const ProviderAdapterRuntimePolicy = Schema.Struct({
    */
   maxRuntimeMode: Schema.optional(RuntimeMode),
   workspace: Schema.optional(ProviderAdapterRuntimeWorkspace),
+  /** Non-code Atlas Cloud Project context refreshed before runs and injected into all labs. */
+  cloudProject: Schema.optional(ProviderAdapterCloudProjectContext),
   /**
    * Variables the workspace adds to the agent's processes, such as `GH_TOKEN` for the GitHub
    * login Settings chose for its repository. Secret until the adapter hands them to a process.

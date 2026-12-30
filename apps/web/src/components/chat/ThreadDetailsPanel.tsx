@@ -4,7 +4,7 @@ import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
 import type { ProjectScript } from "@t3tools/contracts/project";
 
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
-import { isScratchProject } from "@t3tools/client-runtime/state/projects";
+import { isCloudProject, isScratchProject } from "@t3tools/client-runtime/state/projects";
 
 import type { ComposerThreadTarget, DraftId } from "../../composerDraftStore";
 import { useT3ProjectFileState } from "../../hooks/useT3ProjectFileScripts";
@@ -15,6 +15,7 @@ import ProjectScriptsControl, { type ProjectScriptActionResult } from "../Projec
 import { T } from "gt-react";
 import { useState, type ComponentProps, type ReactNode } from "react";
 import { ThreadDetailsCard } from "./ThreadDetailsCard";
+import { ThreadDetailsCloudProject } from "../cloudProjects/ThreadDetailsCloudProject";
 import { OpenInPicker } from "./OpenInPicker";
 import { ThreadDetailsMachineLoad } from "./ThreadDetailsMachineLoad";
 import { ThreadDetailsSandbox } from "./ThreadDetailsSandbox";
@@ -133,11 +134,14 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
       : null,
   );
   const taskFolder = taskFolderQuery.data?.taskFolder ?? null;
+  const projectIsCloud = isCloudProject(project);
   // A task folder's plain project directory can sit inside someone else's repository.
-  const folderIsRepo = props.isGitRepo && taskFolder?.projectIsWorktree !== false;
+  const folderIsRepo =
+    !projectIsCloud && props.isGitRepo && taskFolder?.projectIsWorktree !== false;
   // A No project thread's folder sits inside the shared scratch root, so it must never get git.
   // Until the config and project load, a No project thread looks like any other folder.
   const offersGit =
+    !projectIsCloud &&
     props.gitCwd !== null &&
     scratchWorkspaceRoot !== undefined &&
     project !== null &&
@@ -206,12 +210,12 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
         // Section flags follow the rows that will render, so no empty section steals the divider rule.
         const show = {
           environment: visible.environment,
-          workspace: visible.workspace,
-          openIn: visible.openIn && props.showOpenInPicker,
-          scripts: visible.scripts && props.activeProjectScripts !== undefined,
+          workspace: visible.workspace && !projectIsCloud,
+          openIn: visible.openIn && props.showOpenInPicker && !projectIsCloud,
+          scripts: visible.scripts && props.activeProjectScripts !== undefined && !projectIsCloud,
           branch: offersGit && folderIsRepo && visible.branch,
           // Without a branch selector, linked pull requests and issues still need somewhere to show.
-          pullRequests: !(offersGit && folderIsRepo) && visible.branch,
+          pullRequests: !projectIsCloud && !(offersGit && folderIsRepo) && visible.branch,
           // A plain folder that tracks repositories is not asked to become one itself.
           git:
             offersGit &&
@@ -239,13 +243,20 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
               badgeWorkspaceMode={!show.workspace}
             />
           ) : null,
-          workspace: show.workspace ? (
-            <BranchToolbar
-              {...runContextProps}
-              panelSection="workspace"
-              machineRowHidden={!show.environment}
-            />
-          ) : null,
+          workspace:
+            projectIsCloud && project?.cloudProjectId ? (
+              <ThreadDetailsCloudProject
+                environmentId={props.environmentId}
+                cloudProjectId={project.cloudProjectId}
+                projectName={props.activeProjectName ?? project.title}
+              />
+            ) : show.workspace ? (
+              <BranchToolbar
+                {...runContextProps}
+                panelSection="workspace"
+                machineRowHidden={!show.environment}
+              />
+            ) : null,
           openIn: show.openIn ? (
             <OpenInPicker
               openFavoriteEditorShortcutLabel={shortcutLabelForCommand(

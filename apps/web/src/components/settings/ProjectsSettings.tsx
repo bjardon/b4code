@@ -2,9 +2,12 @@ import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { Link } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
-import { FolderOpenIcon, FolderPlusIcon, LayersIcon, Trash2Icon } from "lucide-react";
+import { CloudIcon, FolderOpenIcon, FolderPlusIcon, LayersIcon, Trash2Icon } from "lucide-react";
+import { useState } from "react";
 
 import { openCommandPalette } from "../../commandPaletteBus";
+import { AtlasConnectDialog } from "../cloudProjects/AtlasConnectDialog";
+import { NewCloudProjectDialog } from "../cloudProjects/NewCloudProjectDialog";
 import { useRemoveProjectMembers } from "../../hooks/useRemoveProjectMembers";
 import { useEnvironmentsWithScope } from "../../state/session";
 import { PageEmptyState } from "../PageEmptyState";
@@ -25,6 +28,8 @@ import { textDirection } from "~/textDirection";
 
 export function ProjectsSettings() {
   const gt = useGT();
+  const [atlasConnectOpen, setAtlasConnectOpen] = useState(false);
+  const [newCloudProjectOpen, setNewCloudProjectOpen] = useState(false);
   const { search: value, scope, selectScope, groups } = useSettingsScope();
   const unavailable =
     scope.kind === "unavailable" ? (
@@ -78,6 +83,13 @@ export function ProjectsSettings() {
                 <FolderPlusIcon />
                 <T>Add project</T>
               </Button>
+              <Button size="sm" variant="outline" onClick={() => setNewCloudProjectOpen(true)}>
+                <CloudIcon />
+                <T>New Cloud Project</T>
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setAtlasConnectOpen(true)}>
+                <T>Atlas settings</T>
+              </Button>
             </PageEmptyState>
             <ImportProjectsSection />
             {projectScopeMenuGroups(groups, value).length > 0 ? (
@@ -89,6 +101,8 @@ export function ProjectsSettings() {
           </div>
         </SettingsPageContainer>
       )}
+      <AtlasConnectDialog open={atlasConnectOpen} onOpenChange={setAtlasConnectOpen} />
+      <NewCloudProjectDialog open={newCloudProjectOpen} onOpenChange={setNewCloudProjectOpen} />
     </div>
   );
 }

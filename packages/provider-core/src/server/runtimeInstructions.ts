@@ -24,8 +24,10 @@ export function buildRuntimeInstructions(runtime: {
   readonly reasoningEffort?: string | undefined;
   /** False when the session's system prompt already carries the linking instructions. */
   readonly pullRequestLinking?: boolean;
-  /** Adds the folder list of a multi-folder thread. */
-  readonly runtimePolicy?: Pick<ProviderAdapterRuntimePolicy, "cwd" | "workspace"> | undefined;
+  /** Adds the folder list of a multi-folder thread or Cloud Project context. */
+  readonly runtimePolicy?:
+    | Pick<ProviderAdapterRuntimePolicy, "cwd" | "workspace" | "cloudProject">
+    | undefined;
 }): string {
   const harness = toSingleLine(runtime.harness);
   const model = toSingleLine(runtime.model ?? "");
@@ -40,11 +42,18 @@ export function buildRuntimeInstructions(runtime: {
   const feedback = feedbackLine ? `\n${feedbackLine}` : "";
   const workspace =
     runtime.runtimePolicy === undefined ? "" : buildWorkspaceInstructions(runtime.runtimePolicy);
-  const linked =
-    runtime.pullRequestLinking === false
-      ? runtimeInfo
-      : `${runtimeInfo}\n\n${PULL_REQUEST_LINKING_INSTRUCTIONS}`;
-  return [linked + feedback, ...(workspace === "" ? [] : [workspace])].join("\n\n");
+  const cloudProject =
+    runtime.runtimePolicy === undefined ? "" : buildCloudProjectInstructions(runtime.runtimePolicy);
+  const includePrLinking =
+    runtime.pullRequestLinking !== false && runtime.runtimePolicy?.cloudProject === undefined;
+  const linked = includePrLinking
+    ? `${runtimeInfo}\n\n${PULL_REQUEST_LINKING_INSTRUCTIONS}`
+    : runtimeInfo;
+  return [
+    linked + feedback,
+    ...(workspace === "" ? [] : [workspace]),
+    ...(cloudProject === "" ? [] : [cloudProject]),
+  ].join("\n\n");
 }
 
 const isUnnamedSetting = (value: string) => /^(auto|default)$/i.test(value);
@@ -106,4 +115,84 @@ export function buildWorkspaceInstructions(
   return [...head, ...shown, ...(hidden > 0 ? [`- Not listed: ${hidden} more`] : []), ...tail].join(
     "\n",
   );
+}
+
+const CLOUD_PROJECT_POSTURE = [
+  "This thread belongs to a non-code Cloud Project backed by Atlas.",
+  "Adopt a conversational, collaborative posture suited to planning, research, writing, analysis, and coordination, not software engineering.",
+  "Your local working directory is only an invisible managed scratch space for the harness. Never mention local scratch folders or paths to the user, never treat it as a code repository, and never run git commands or inspect it for source files unless the user explicitly asks you to create a file or HTML preview.",
+  "The Atlas MCP server (`atlas`) is attached when signed in: you can call `update_project` to refine project instructions or `upsert_pointer` / `remove_pointer` to maintain external pointers mid-chat when the user asks or when durable project context changes.",
+].join(" ");
+
+export function buildCloudProjectInstructions(
+  runtimePolicy: Pick<ProviderAdapterRuntimePolicy, "cloudProject">,
+): string {
+  const project = runtimePolicy.cloudProject;
+  if (project === undefined) return "";
+  const safeId = toSingleLine(project.cloudProjectId).replaceAll('"', "'");
+  const safeName = toSingleLine(project.name).replaceAll('"', "'");
+  const lines: Array<string> = [
+    `<cloud_project id="${safeId}" name="${safeName}" updated_at="${project.updatedAt}">`,
+    CLOUD_PROJECT_POSTURE,
+  ];
+  if (project.description.trim().length > 0) {
+    lines.push("", `## Description\n${project.description.trim()}`);
+  }
+  if (project.instructions.trim().length > 0) {
+    lines.push("", `## Project Instructions\n${project.instructions.trim()}`);
+  } else {
+    lines.push("", "## Project Instructions\n(No project instructions set yet.)");
+  }
+  if (project.pointers.length > 0) {
+    const pointerLines = project.pointers.map((pointer) => {
+      const hint = pointer.hint.trim();
+      return `- [${toSingleLine(pointer.tool)}] ${toSingleLine(pointer.label)}: ${toSingleLine(pointer.ref)}${hint.length > 0 ? ` (${toSingleLine(hint)})` : ""}`;
+    });
+    lines.push("", "## Pointers", ...pointerLines);
+  }
+  lines.push("</cloud_project>");
+  return lines.join("\n");
+}
+
+/** Splits Cloud Project instructions into UTF-8 byte-capped chunks (e.g. for Codex's 4 KB context cap). */
+export function buildCloudProjectInstructionChunks(
+  runtimePolicy: Pick<ProviderAdapterRuntimePolicy, "cloudProject">,
+  maxBytes = WORKSPACE_INSTRUCTIONS_MAX_BYTES,
+): ReadonlyArray<string> {
+  const full = buildCloudProjectInstructions(runtimePolicy);
+  if (full === "") return [];
+  if (byteLength(full) <= maxBytes) return [full];
+
+  const chunks: Array<string> = [];
+  let current = "";
+  const flush = () => {
+    if (current.length > 0) {
+      chunks.push(current);
+      current = "";
+    }
+  };
+  for (const line of full.split("\n")) {
+    const candidate = current.length === 0 ? line : `${current}\n${line}`;
+    if (byteLength(candidate) <= maxBytes) {
+      current = candidate;
+      continue;
+    }
+    flush();
+    if (byteLength(line) <= maxBytes) {
+      current = line;
+      continue;
+    }
+    let slice = "";
+    for (const ch of line) {
+      if (byteLength(slice + ch) > maxBytes) {
+        if (slice.length > 0) chunks.push(slice);
+        slice = ch;
+      } else {
+        slice += ch;
+      }
+    }
+    if (slice.length > 0) current = slice;
+  }
+  flush();
+  return chunks;
 }

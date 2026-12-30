@@ -15,6 +15,7 @@ import {
 } from "./auth.ts";
 import { PeerLinkLinkPairingInput } from "./peerLink.ts";
 import { BOAT_SANDBOX_WS_METHODS } from "./boatSandbox.ts";
+import { CLOUD_PROJECTS_WS_METHODS } from "./cloudProjects.ts";
 import { HUB_WS_METHODS } from "./hub.ts";
 import { ORCHESTRATION_V2_WS_METHODS } from "./orchestrationV2.ts";
 import { WS_METHODS } from "./rpc.ts";
@@ -128,6 +129,18 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [HUB_WS_METHODS.cancelQueued]: AuthOrchestrationOperateScope,
   [HUB_WS_METHODS.retryQueued]: AuthOrchestrationOperateScope,
   [HUB_WS_METHODS.putWorkspace]: AuthSettingsWriteScope,
+  [CLOUD_PROJECTS_WS_METHODS.configure]: AuthSettingsWriteScope,
+  [CLOUD_PROJECTS_WS_METHODS.authStart]: AuthProvidersManageScope,
+  [CLOUD_PROJECTS_WS_METHODS.authComplete]: AuthProvidersManageScope,
+  [CLOUD_PROJECTS_WS_METHODS.authSignOut]: AuthProvidersManageScope,
+  [CLOUD_PROJECTS_WS_METHODS.sync]: AuthOrchestrationOperateScope,
+  [CLOUD_PROJECTS_WS_METHODS.create]: AuthOrchestrationOperateScope,
+  [CLOUD_PROJECTS_WS_METHODS.update]: AuthOrchestrationOperateScope,
+  [CLOUD_PROJECTS_WS_METHODS.delete]: AuthOrchestrationOperateScope,
+  [CLOUD_PROJECTS_WS_METHODS.upsertPointer]: AuthOrchestrationOperateScope,
+  [CLOUD_PROJECTS_WS_METHODS.removePointer]: AuthOrchestrationOperateScope,
+  [CLOUD_PROJECTS_WS_METHODS.share]: AuthOrchestrationOperateScope,
+  [CLOUD_PROJECTS_WS_METHODS.unshare]: AuthOrchestrationOperateScope,
 } as const;
 export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 

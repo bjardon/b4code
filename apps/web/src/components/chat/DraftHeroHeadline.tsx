@@ -7,7 +7,7 @@ import type { EnvironmentMachineKind, ScopedProjectRef } from "@t3tools/contract
 import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
 import { resolveEnvironmentMachineKind } from "@t3tools/contracts/server";
 import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
-import { isScratchProject } from "@t3tools/client-runtime/state/projects";
+import { isCloudProject, isScratchProject } from "@t3tools/client-runtime/state/projects";
 import { T, useGT, Var } from "gt-react";
 import { FolderPlusIcon, ListTreeIcon } from "lucide-react";
 import { useAtomValue } from "@effect/atom-react";
@@ -251,7 +251,10 @@ export function DraftHeroHeadline({
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col items-center">
       {hasResolvedProject && !isScratchDraft ? (
-        <DraftHeroProjectHeading projectName={resolvedProjectTitle ?? gt`Choose a project`}>
+        <DraftHeroProjectHeading
+          projectName={resolvedProjectTitle ?? gt`Choose a project`}
+          isCloudProject={isCloudProject(activeProject)}
+        >
           {projectSelector}
         </DraftHeroProjectHeading>
       ) : (

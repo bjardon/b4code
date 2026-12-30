@@ -36,7 +36,7 @@ const DEFERRED_FAVICON_SETTLE_MS = 50;
 
 export type ProjectFaviconProject = Pick<
   EnvironmentProject,
-  "environmentId" | "workspaceRoot" | "title" | "faviconPath" | "projectIcon"
+  "environmentId" | "workspaceRoot" | "title" | "faviconPath" | "projectIcon" | "cloudProjectId"
 >;
 
 interface ProjectFaviconProps {

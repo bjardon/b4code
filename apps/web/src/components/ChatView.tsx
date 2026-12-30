@@ -79,7 +79,7 @@ import {
 import { subagentRequest } from "@t3tools/client-runtime/state/threads";
 import { usePendingThreadRequests } from "./chat/usePendingThreadRequests";
 import { createWorktreeWhileTyping } from "@t3tools/client-runtime/state/vcs";
-import { isScratchProject } from "@t3tools/client-runtime/state/projects";
+import { isCloudProject, isScratchProject } from "@t3tools/client-runtime/state/projects";
 import { resolveWorktreeRepositorySelection } from "@t3tools/client-runtime/state/thread-repositories";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
@@ -1443,6 +1443,13 @@ export default function ChatView(props: ChatViewProps) {
       ? deriveLogicalProjectKeyFromSettings(activeProject, projectGroupingSettings)
       : undefined;
   const handleOpenDraftProjectSettings = () => {
+    if (activeProject?.cloudProjectId) {
+      void navigate({
+        to: "/cloud-projects/$cloudProjectId",
+        params: { cloudProjectId: activeProject.cloudProjectId },
+      });
+      return;
+    }
     if (!activeDraftLogicalProjectKey) return;
     void navigate({
       to: "/projects/$projectKey",
@@ -1504,6 +1511,7 @@ export default function ChatView(props: ChatViewProps) {
   // b4-code: a switched-off sandbox still takes sends, which wake it (useComposerSend).
   const activeEnvironmentWakeable =
     usePoweredSandbox(activeEnvironmentUnavailableState?.environmentId ?? null) !== null;
+  const activeProjectIsCloud = isCloudProject(activeProject);
   const activeProjectIsScratch =
     activeProject !== null &&
     isScratchProject(
@@ -2075,7 +2083,7 @@ export default function ChatView(props: ChatViewProps) {
   const openInEnvironmentId = activeThread?.environmentId ?? environmentId;
   const availableEditors =
     environmentById.get(openInEnvironmentId)?.serverConfig?.availableEditors ?? [];
-  const showOpenInPicker = Boolean(activeProject?.title);
+  const showOpenInPicker = Boolean(activeProject?.title) && !activeProjectIsCloud;
   useOpenFavoriteEditorShortcut({
     enabled: showOpenInPicker && !backgroundThread,
     environmentId: openInEnvironmentId,
@@ -2145,12 +2153,13 @@ export default function ChatView(props: ChatViewProps) {
     }
   }, [environmentId, gitStatusCwd, liveIsGitRepo]);
   const knownIsGitRepo = liveIsGitRepo ?? recallCheckoutIsRepo(environmentId, gitStatusCwd);
-  const isGitRepo = knownIsGitRepo ?? true;
+  const isGitRepo = activeProjectIsCloud ? false : (knownIsGitRepo ?? true);
   // A plain folder holding tracked repositories has turn diffs without being a Git repository.
   const diffAvailable =
-    isGitRepo ||
-    (activeProject?.trackedFolders?.length ?? 0) > 0 ||
-    turnDiffSummaries.some((summary) => summary.repositories !== undefined);
+    !activeProjectIsCloud &&
+    (isGitRepo ||
+      (activeProject?.trackedFolders?.length ?? 0) > 0 ||
+      turnDiffSummaries.some((summary) => summary.repositories !== undefined));
   // Provider-native subagents cannot take messages; approvals and questions go to the top-level parent.
   const showProviderSubagentBar = isProviderSubagent;
   const composerMounted = !showProviderSubagentBar;
@@ -2738,12 +2747,15 @@ export default function ChatView(props: ChatViewProps) {
   const worktreeRepositoryChoices = useWorktreeRepositoryChoices(activeProject, {
     revalidateOnReturn: isLocalDraftThread || canOverrideServerThreadEnvMode,
   });
-  const workspaceModesOffered = offersWorkspaceModes({
-    isScratchProject: activeProjectIsScratch,
-    isGitRepo,
-    tracksGitRepositories: worktreeRepositoryChoices.tracksGitRepositories,
-  });
+  const workspaceModesOffered =
+    !activeProjectIsCloud &&
+    offersWorkspaceModes({
+      isScratchProject: activeProjectIsScratch,
+      isGitRepo,
+      tracksGitRepositories: worktreeRepositoryChoices.tracksGitRepositories,
+    });
   const showComposerContextStrip =
+    !activeProjectIsCloud &&
     !embedded &&
     shouldShowComposerContextStrip({
       isDraftHeroState,
@@ -4142,7 +4154,8 @@ export default function ChatView(props: ChatViewProps) {
     />
   ) : null;
   const panelToggleControlProps = {
-    terminalAvailable: activeProject !== null,
+    showTerminalControl: !activeProjectIsCloud,
+    terminalAvailable: activeProject !== null && !activeProjectIsCloud,
     terminalOpen: terminalUiState.terminalOpen,
     terminalShortcutLabel: shortcutLabelForCommand(keybindings, "terminal.toggle"),
     threadPanelOpen,
@@ -4263,7 +4276,7 @@ export default function ChatView(props: ChatViewProps) {
               rightPanelOpen={inlineRightPanelOwnsTitleBar}
               // A pop-out is pinned to its thread, so its project is a label there.
               {...(poppedOut ? {} : { onNewThreadInProject: handleNewThreadInActiveProjectStable })}
-              {...(activeDraftLogicalProjectKey
+              {...(activeDraftLogicalProjectKey || activeProjectIsCloud
                 ? { onOpenProjectSettings: handleOpenDraftProjectSettingsStable }
                 : {})}
               {...(threadFindEnabled ? { onFindInThread: openThreadFindStable } : {})}
@@ -4316,11 +4329,16 @@ export default function ChatView(props: ChatViewProps) {
             />
             <div
               {...conversationArea}
+              data-cloud-project-thread={activeProjectIsCloud ? "true" : undefined}
               onPointerDownCapture={(event) => {
                 if (!event.isPrimary || event.button !== 0) return;
                 lockSelectionDuringTimelineDrag(composerOverlayElement, view);
               }}
-              className="relative flex min-h-0 flex-1 flex-col bg-background"
+              className={cn(
+                "relative flex min-h-0 flex-1 flex-col bg-background",
+                activeProjectIsCloud &&
+                  "[&_[data-timeline-row-kind=work]]:opacity-65 [&_[data-timeline-row-kind=work]]:transition-opacity [&_[data-timeline-row-kind=work]:hover]:opacity-100 [&_[data-timeline-row-kind=work-toggle]]:opacity-65 [&_[data-timeline-row-kind=work-toggle]]:transition-opacity [&_[data-timeline-row-kind=work-toggle]:hover]:opacity-100 [&_[data-timeline-row-kind=work-live]]:opacity-75 [&_[data-timeline-row-kind=thinking]]:opacity-60",
+              )}
             >
               <ThreadWorkspaceMutationIdProvider workspace={threadWorkspace}>
                 <ThreadTimeline
@@ -4650,6 +4668,7 @@ export default function ChatView(props: ChatViewProps) {
                                 activeThreadModelSelection={composerThreadModelSelection}
                                 activeProjectId={activeProject?.id ?? null}
                                 projectName={activeProject?.title}
+                                isCloudProject={activeProjectIsCloud}
                                 compactThreadUnavailable={compactThreadUnavailable}
                                 compactDisabled={compactDisabled}
                                 resolvedTheme={resolvedTheme}
@@ -4922,7 +4941,7 @@ export default function ChatView(props: ChatViewProps) {
           </ThreadFindCanvas>
         </div>
 
-        {embedded ? null : (
+        {embedded || activeProjectIsCloud ? null : (
           <ChatTerminalDrawers
             activeThreadKey={activeThreadKey}
             activeTerminalOpen={Boolean(terminalUiState.terminalOpen)}
@@ -5010,11 +5029,11 @@ export default function ChatView(props: ChatViewProps) {
           onAddSubagents={isServerThread ? addSubagentsSurfaceStable : undefined}
           onAddSideChat={sideChatsOffered ? openSideChatStable : undefined}
           browserAvailable={canOperatePreview && browserAvailable}
-          terminalAvailable={activeProject !== null && canOperateTerminal}
+          terminalAvailable={activeProject !== null && !activeProjectIsCloud && canOperateTerminal}
           diffAvailable={diffAvailable}
-          filesAvailable={activeProject !== null}
-          pullRequestAvailable={pullRequestSurfaceAvailable}
-          pullRequestsAvailable={linkedItemsSurfaceAvailable}
+          filesAvailable={activeProject !== null && !activeProjectIsCloud}
+          pullRequestAvailable={!activeProjectIsCloud && pullRequestSurfaceAvailable}
+          pullRequestsAvailable={!activeProjectIsCloud && linkedItemsSurfaceAvailable}
           deviceAvailable={activeThreadRef !== null}
           subagentsAvailable={subagentsSurfaceAvailable}
           subagentsStatus={subagentsTabStatus}

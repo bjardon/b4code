@@ -13,6 +13,7 @@ import {
   type AuthEnvironmentScope,
 } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { CLOUD_PROJECTS_WS_METHODS } from "@t3tools/contracts/cloudProjects";
 import { HUB_NODE_AWAY_DEFECT, type HUB_WS_METHODS } from "@t3tools/contracts/hub";
 import {
   clientRpcRequiredScopes,
@@ -96,7 +97,8 @@ export type EnvironmentSubscriptionRpcTag =
   | typeof WS_METHODS.terminalAttach
   | typeof WS_METHODS.terminalObserve
   | typeof HUB_WS_METHODS.subscribe
-  | typeof HUB_WS_METHODS.attach;
+  | typeof HUB_WS_METHODS.attach
+  | typeof CLOUD_PROJECTS_WS_METHODS.subscribe;
 
 export type EnvironmentStreamCommandRpcTag =
   | typeof WS_METHODS.chatGptHandoffSubscribe

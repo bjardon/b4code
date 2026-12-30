@@ -16,6 +16,8 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 
 import { parseBearerToken } from "../auth/EnvironmentAuth.ts";
+import * as AtlasAuth from "../cloudProjects/AtlasAuth.ts";
+import * as CloudProjectRuntime from "../cloudProjects/CloudProjectRuntime.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import { deriveProviderInstanceConfigMap } from "../provider/ProviderInstanceRegistryHydration.ts";
 import { requestUrl } from "../requestUrl.ts";
@@ -92,6 +94,8 @@ const makeHandler = Effect.gen(function* () {
   const registry = yield* McpSessionRegistry.McpSessionRegistry;
   const gateway = yield* McpGateway.McpGateway;
   const oauth = yield* McpClientOAuth.McpClientOAuth;
+  const atlasAuth = yield* Effect.serviceOption(AtlasAuth.AtlasAuth);
+  const cloudProjectRuntime = yield* Effect.serviceOption(CloudProjectRuntime.CloudProjectRuntime);
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const client = yield* HttpClient.HttpClient;
 
@@ -101,11 +105,27 @@ const makeHandler = Effect.gen(function* () {
    */
   const stillAllowed = Effect.fn("McpGatewayHttp.stillAllowed")(
     function* (threadId: ThreadId, upstream: Parameters<typeof gatewayStillAllows>[2]) {
-      return gatewayStillAllows(
-        yield* settings.getSettings,
-        yield* projections.getThreadShell(threadId),
-        upstream,
-      );
+      const threadShell = yield* projections.getThreadShell(threadId);
+      if (gatewayStillAllows(yield* settings.getSettings, threadShell, upstream)) {
+        return true;
+      }
+      if (
+        "transport" in upstream &&
+        upstream.name === CloudProjectRuntime.ATLAS_MCP_SERVER_NAME &&
+        Option.isSome(cloudProjectRuntime) &&
+        threadShell !== null
+      ) {
+        const atlasServer = yield* cloudProjectRuntime.value.atlasMcpServerForProject(
+          threadShell.projectId,
+        );
+        return (
+          Option.isSome(atlasServer) &&
+          upstream.transport.type === "http" &&
+          atlasServer.value.transport.type === "http" &&
+          atlasServer.value.transport.url === upstream.transport.url
+        );
+      }
+      return false;
     },
     (effect) => effect.pipe(Effect.orElseSucceed(() => false)),
   );
@@ -271,7 +291,18 @@ const makeHandler = Effect.gen(function* () {
       }),
     ).pipe(Effect.map((result) => result?.value ?? revokedResponse));
 
-    const token = yield* whileRouted(oauth.accessToken(upstream));
+    const resolveUpstreamToken = Effect.fn("McpGatewayHttp.resolveUpstreamToken")(function* (
+      refused?: string,
+    ) {
+      const mcpToken = yield* oauth.accessToken(upstream, refused);
+      if (mcpToken !== undefined) return mcpToken;
+      if (upstream.name === CloudProjectRuntime.ATLAS_MCP_SERVER_NAME && Option.isSome(atlasAuth)) {
+        return yield* atlasAuth.value.accessToken(refused);
+      }
+      return undefined;
+    });
+
+    const token = yield* whileRouted(resolveUpstreamToken());
     if (token === undefined) return revokedResponse;
     if (token.value === undefined) return yield* signInRequired;
     if (!(yield* authorized)) return revokedResponse;
@@ -280,7 +311,7 @@ const makeHandler = Effect.gen(function* () {
     let response = sent.value;
     if (response.status === 401) {
       // The upstream may have revoked it early: refresh once, then ask for a new sign-in.
-      const next = yield* whileRouted(oauth.accessToken(upstream, token.value));
+      const next = yield* whileRouted(resolveUpstreamToken(token.value));
       if (next === undefined) return revokedResponse;
       if (next.value === undefined || next.value === token.value) return yield* signInRequired;
       // Anything may have changed while the refresh waited.

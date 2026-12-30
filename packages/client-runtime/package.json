@@ -238,6 +238,7 @@
     "./state/thread-visits": "./src/state/threadVisits.ts",
     "./state/triage-target": "./src/state/triageTarget.ts",
     "./state/turn-item-presentation": "./src/state/turnItemPresentation.ts",
+    "./state/cloud-projects": "./src/state/cloudProjects.ts",
     "./state/vcs": "./src/state/vcs.ts",
     "./work-log/user-input": "./src/work-log/userInput.ts",
     "./work-log/attempt-nodes": "./src/work-log/attemptNodes.ts",

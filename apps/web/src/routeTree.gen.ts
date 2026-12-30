@@ -56,6 +56,7 @@ import { Route as ChatSettingsAccessRouteImport } from './routes/_chat.settings.
 import { Route as ChatSettingsAboutRouteImport } from './routes/_chat.settings.about'
 import { Route as ChatEnvironmentsEnvironmentIdRouteImport } from './routes/_chat.environments.$environmentId'
 import { Route as ChatDraftDraftIdRouteImport } from './routes/_chat.draft.$draftId'
+import { Route as ChatCloudProjectsCloudProjectIdRouteImport } from './routes/_chat.cloud-projects.$cloudProjectId'
 import { Route as ChatEnvironmentIdThreadIdRouteImport } from './routes/_chat.$environmentId.$threadId'
 import { Route as ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRouteImport } from './routes/_chat.linked.$viaEnvironmentId.$linkedEnvironmentId.$linkedThreadId'
 
@@ -299,6 +300,12 @@ const ChatDraftDraftIdRoute = ChatDraftDraftIdRouteImport.update({
   path: '/draft/$draftId',
   getParentRoute: () => ChatRoute,
 } as any)
+const ChatCloudProjectsCloudProjectIdRoute =
+  ChatCloudProjectsCloudProjectIdRouteImport.update({
+    id: '/cloud-projects/$cloudProjectId',
+    path: '/cloud-projects/$cloudProjectId',
+    getParentRoute: () => ChatRoute,
+  } as any)
 const ChatEnvironmentIdThreadIdRoute =
   ChatEnvironmentIdThreadIdRouteImport.update({
     id: '/$environmentId/$threadId',
@@ -331,6 +338,7 @@ export interface FileRoutesByFullPath {
   '/workflows': typeof ChatWorkflowsRoute
   '/projects/$projectKey': typeof ProjectsProjectKeyRoute
   '/$environmentId/$threadId': typeof ChatEnvironmentIdThreadIdRoute
+  '/cloud-projects/$cloudProjectId': typeof ChatCloudProjectsCloudProjectIdRoute
   '/draft/$draftId': typeof ChatDraftDraftIdRoute
   '/environments/$environmentId': typeof ChatEnvironmentsEnvironmentIdRoute
   '/settings/about': typeof ChatSettingsAboutRoute
@@ -381,6 +389,7 @@ export interface FileRoutesByTo {
   '/projects/$projectKey': typeof ProjectsProjectKeyRoute
   '/': typeof ChatIndexRoute
   '/$environmentId/$threadId': typeof ChatEnvironmentIdThreadIdRoute
+  '/cloud-projects/$cloudProjectId': typeof ChatCloudProjectsCloudProjectIdRoute
   '/draft/$draftId': typeof ChatDraftDraftIdRoute
   '/environments/$environmentId': typeof ChatEnvironmentsEnvironmentIdRoute
   '/settings/about': typeof ChatSettingsAboutRoute
@@ -433,6 +442,7 @@ export interface FileRoutesById {
   '/projects/$projectKey': typeof ProjectsProjectKeyRoute
   '/_chat/': typeof ChatIndexRoute
   '/_chat/$environmentId/$threadId': typeof ChatEnvironmentIdThreadIdRoute
+  '/_chat/cloud-projects/$cloudProjectId': typeof ChatCloudProjectsCloudProjectIdRoute
   '/_chat/draft/$draftId': typeof ChatDraftDraftIdRoute
   '/_chat/environments/$environmentId': typeof ChatEnvironmentsEnvironmentIdRoute
   '/_chat/settings/about': typeof ChatSettingsAboutRoute
@@ -485,6 +495,7 @@ export interface FileRouteTypes {
     | '/workflows'
     | '/projects/$projectKey'
     | '/$environmentId/$threadId'
+    | '/cloud-projects/$cloudProjectId'
     | '/draft/$draftId'
     | '/environments/$environmentId'
     | '/settings/about'
@@ -535,6 +546,7 @@ export interface FileRouteTypes {
     | '/projects/$projectKey'
     | '/'
     | '/$environmentId/$threadId'
+    | '/cloud-projects/$cloudProjectId'
     | '/draft/$draftId'
     | '/environments/$environmentId'
     | '/settings/about'
@@ -586,6 +598,7 @@ export interface FileRouteTypes {
     | '/projects/$projectKey'
     | '/_chat/'
     | '/_chat/$environmentId/$threadId'
+    | '/_chat/cloud-projects/$cloudProjectId'
     | '/_chat/draft/$draftId'
     | '/_chat/environments/$environmentId'
     | '/_chat/settings/about'
@@ -964,6 +977,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChatDraftDraftIdRouteImport
       parentRoute: typeof ChatRoute
     }
+    '/_chat/cloud-projects/$cloudProjectId': {
+      id: '/_chat/cloud-projects/$cloudProjectId'
+      path: '/cloud-projects/$cloudProjectId'
+      fullPath: '/cloud-projects/$cloudProjectId'
+      preLoaderRoute: typeof ChatCloudProjectsCloudProjectIdRouteImport
+      parentRoute: typeof ChatRoute
+    }
     '/_chat/$environmentId/$threadId': {
       id: '/_chat/$environmentId/$threadId'
       path: '/$environmentId/$threadId'
@@ -1056,6 +1076,7 @@ interface ChatRouteChildren {
   ChatWorkflowsRoute: typeof ChatWorkflowsRoute
   ChatIndexRoute: typeof ChatIndexRoute
   ChatEnvironmentIdThreadIdRoute: typeof ChatEnvironmentIdThreadIdRoute
+  ChatCloudProjectsCloudProjectIdRoute: typeof ChatCloudProjectsCloudProjectIdRoute
   ChatDraftDraftIdRoute: typeof ChatDraftDraftIdRoute
   ChatEnvironmentsEnvironmentIdRoute: typeof ChatEnvironmentsEnvironmentIdRoute
   ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute: typeof ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute
@@ -1070,6 +1091,7 @@ const ChatRouteChildren: ChatRouteChildren = {
   ChatWorkflowsRoute: ChatWorkflowsRoute,
   ChatIndexRoute: ChatIndexRoute,
   ChatEnvironmentIdThreadIdRoute: ChatEnvironmentIdThreadIdRoute,
+  ChatCloudProjectsCloudProjectIdRoute: ChatCloudProjectsCloudProjectIdRoute,
   ChatDraftDraftIdRoute: ChatDraftDraftIdRoute,
   ChatEnvironmentsEnvironmentIdRoute: ChatEnvironmentsEnvironmentIdRoute,
   ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRoute:

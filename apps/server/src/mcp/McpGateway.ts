@@ -10,8 +10,11 @@ import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 
+import * as AtlasAuth from "../cloudProjects/AtlasAuth.ts";
+import { ATLAS_MCP_SERVER_NAME } from "../cloudProjects/CloudProjectRuntime.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as McpClientOAuth from "./McpClientOAuth.ts";
 import { gatewayStillAllows } from "./mcpGatewayPolicy.ts";
@@ -128,6 +131,7 @@ const withoutConfiguredSecret = (server: ResolvedMcpServer): ResolvedMcpServer =
 
 const make = Effect.gen(function* () {
   const oauth = yield* McpClientOAuth.McpClientOAuth;
+  const atlasAuth = yield* Effect.serviceOption(AtlasAuth.AtlasAuth);
   const bindings = yield* Ref.make(new Map<ThreadId, ThreadBinding>());
   const policyEpoch = yield* Ref.make(yield* Deferred.make<void>());
   const serverEpochs = yield* Ref.make(new Map<string, Deferred.Deferred<void>>());
@@ -180,7 +184,12 @@ const make = Effect.gen(function* () {
         continue;
       }
       candidates.set(server.name, upstream);
-      if (!(yield* oauth.holdsToken(server))) {
+      const hasToken =
+        (yield* oauth.holdsToken(server)) ||
+        (server.name === ATLAS_MCP_SERVER_NAME &&
+          Option.isSome(atlasAuth) &&
+          (yield* atlasAuth.value.holdsToken));
+      if (!hasToken) {
         servers.push(withoutConfiguredSecret(server));
         continue;
       }
