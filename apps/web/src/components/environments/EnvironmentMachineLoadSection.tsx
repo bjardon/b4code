@@ -59,54 +59,62 @@ function MachineLoadRow({
   readonly tooltip?: ReactNode;
 }) {
   const row = (
-    <div className="flex items-center gap-3 px-3 py-3 sm:px-4">
-      <div className="min-w-0 flex-1 space-y-1">
-        <h3 className="truncate font-medium text-foreground text-sm">{title}</h3>
-        <p
-          className={cn(
-            "truncate text-xs",
-            tone === "error"
-              ? "text-error-foreground"
-              : tone === "warning"
-                ? "text-warning-foreground"
-                : "text-muted-foreground",
-          )}
-        >
-          {description}
-        </p>
-      </div>
-      <div className="flex shrink-0 items-center gap-3">
-        {fill !== null ? (
-          <span className="relative h-[3px] w-24 rounded-full bg-muted-foreground/30 sm:w-32 dark:bg-muted-foreground/20">
-            {fill > 0 ? (
-              <span
-                className={cn(
-                  "absolute inset-y-0 left-0 rounded-full",
-                  tone === "error"
-                    ? "bg-error"
-                    : tone === "warning"
-                      ? "bg-warning"
-                      : "bg-muted-foreground",
-                )}
-                style={{ width: `max(${fill}%, 6px)` }}
-              />
-            ) : null}
+    <div className="@container px-3 py-3 sm:px-4">
+      <div className="flex flex-col gap-2 @min-[32rem]:flex-row @min-[32rem]:items-center @min-[32rem]:gap-3">
+        <div className="min-w-0 flex-1 space-y-1">
+          <h3 className="truncate font-medium text-foreground text-sm">{title}</h3>
+          <p
+            className={cn(
+              "text-xs",
+              tone === "error"
+                ? "text-error-foreground"
+                : tone === "warning"
+                  ? "text-warning-foreground"
+                  : "text-muted-foreground",
+            )}
+          >
+            {description}
+          </p>
+        </div>
+        <div className="flex items-center justify-between gap-3 @min-[32rem]:w-64">
+          {fill !== null ? (
+            <span
+              role="meter"
+              aria-label={title}
+              aria-valuenow={fill}
+              aria-valuetext={value}
+              className="relative h-1 flex-1 rounded-full bg-muted-foreground/20"
+            >
+              {fill > 0 ? (
+                <span
+                  className={cn(
+                    "absolute inset-y-0 left-0 rounded-full",
+                    tone === "error"
+                      ? "bg-error"
+                      : tone === "warning"
+                        ? "bg-warning"
+                        : "bg-muted-foreground",
+                  )}
+                  style={{ width: `max(${fill}%, 6px)` }}
+                />
+              ) : null}
+            </span>
+          ) : null}
+          <span
+            className={cn(
+              "min-w-28 text-end text-xs font-medium whitespace-nowrap tabular-nums",
+              tone === "error"
+                ? "text-error-foreground"
+                : tone === "warning"
+                  ? "text-warning-foreground"
+                  : fill === null
+                    ? "text-muted-foreground"
+                    : "text-foreground/85",
+            )}
+          >
+            {value}
           </span>
-        ) : null}
-        <span
-          className={cn(
-            "min-w-28 text-end text-xs font-medium whitespace-nowrap tabular-nums",
-            tone === "error"
-              ? "text-error-foreground"
-              : tone === "warning"
-                ? "text-warning-foreground"
-                : fill === null
-                  ? "text-muted-foreground"
-                  : "text-foreground/85",
-          )}
-        >
-          {value}
-        </span>
+        </div>
       </div>
     </div>
   );

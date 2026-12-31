@@ -1,3 +1,4 @@
+import { executeAtomQuery } from "@t3tools/client-runtime/state/runtime";
 import { useAtomValue } from "@effect/atom-react";
 import {
   createCloudProjectsAtoms,
@@ -81,5 +82,16 @@ export function refreshCloudProjectDetail(
 ): void {
   appAtomRegistry.refresh(
     cloudProjectsEnvironment.detail({ environmentId, input: { cloudProjectId } }),
+  );
+}
+
+export function readLatestCloudProject(environmentId: EnvironmentId, cloudProjectId: string) {
+  return executeAtomQuery(
+    appAtomRegistry,
+    cloudProjectsEnvironment.detail({
+      environmentId,
+      input: { cloudProjectId, forceRefresh: true },
+    }),
+    { refresh: true, reportFailure: false },
   );
 }

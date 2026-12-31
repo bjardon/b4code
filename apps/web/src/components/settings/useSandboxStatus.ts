@@ -86,7 +86,7 @@ export function useSandboxStatus(environmentId: EnvironmentId) {
   const { power, label, wakesAfterStop, stopError, canWake, canStop, wake, stop } = sandbox;
   const idleMinutes = connected ? AsyncResult.getOrElse(idleStopResult, () => null) : null;
   const nowMs = Date.parse(`${nowMinute}:00Z`);
-  const stopsAt = canStop ? status.stopsAt : null;
+  const stopsAt = power === "running" && status.serverAnswering ? status.stopsAt : null;
   const remainingMs =
     stopsAt !== null ? Math.max(0, DateTime.toEpochMillis(stopsAt) - nowMs) : null;
   const remainingMinutes = remainingMs !== null ? Math.floor(remainingMs / 60_000) : null;
@@ -200,7 +200,7 @@ export function useSandboxStatus(environmentId: EnvironmentId) {
   const stoppedAtRelative =
     stoppedAtIso !== null ? formatRelativeTimeLabel(stoppedAtIso, messages, nowMs) : null;
 
-  const canExtend = canStop && connected && canExtendPermission && stopsAt !== null;
+  const canExtend = working === 0 && connected && canExtendPermission && stopsAt !== null;
   const atMaxSleep =
     remainingMinutes !== null && remainingMinutes >= MAX_EXTENDABLE_REMAINING_MINUTES;
 
@@ -247,7 +247,7 @@ export function useSandboxStatus(environmentId: EnvironmentId) {
     atMaxSleep,
     extendMinutes: EXTEND_SLEEP_MINUTES,
     wake,
-    stop,
+    stop: () => stop(working),
     extend,
   };
 }

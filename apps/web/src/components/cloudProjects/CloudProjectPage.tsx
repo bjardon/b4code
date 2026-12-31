@@ -1,10 +1,21 @@
+import { useAtomValue } from "@effect/atom-react";
+import { requestConfirmDialog } from "~/confirmDialog";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { isElectron } from "~/env";
+import { WorkspacePageHeader } from "../WorkspacePageHeader";
+import { WorkspacePageContainer } from "../WorkspacePageContainer";
+import { SettingsSection } from "../settings/settingsLayout";
+import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
+import { ProjectMarkdown, MarkdownMode } from "./ProjectMarkdown";
+import { ProjectFormDialog, AtlasDraftConflict } from "./ProjectFormDialog";
+import { CloudProjectBadge } from "./CloudProjectBadge";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type {
   CloudProjectDetail,
   CloudProjectMemberRole,
   CloudProjectPointer,
 } from "@t3tools/contracts/cloudProjects";
-import { useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { T, useGT, useMessages, Var } from "gt-react";
 import {
@@ -17,7 +28,9 @@ import {
   PencilIcon,
   PlusIcon,
   RefreshCwIcon,
-  SaveIcon,
+  EllipsisIcon,
+  FileTextIcon,
+  MessagesSquareIcon,
   Settings2Icon,
   Trash2Icon,
   UserPlusIcon,
@@ -31,6 +44,7 @@ import { readNewThreadProjectRef } from "~/lib/newThreadProject";
 import { ensureLocalApi } from "~/localApi";
 import {
   cloudProjectsEnvironment,
+  readLatestCloudProject,
   refreshCloudProjectDetail,
   refreshCloudProjectsStatus,
   useCloudProjectDetail,
@@ -40,7 +54,7 @@ import {
 import { useProjects, useVisibleThreadShells } from "~/state/entities";
 import { formatEnvironmentQueryError } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
-import ChatMarkdown from "../ChatMarkdown";
+
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import {
@@ -71,20 +85,23 @@ function PointerRow(props: {
   readonly onEdit: (pointer: CloudProjectPointer) => void;
   readonly onRemove: (pointer: CloudProjectPointer) => void;
   readonly removing: boolean;
+  readonly canEdit: boolean;
 }) {
   const gt = useGT();
   const { copyToClipboard, isCopied } = useCopyToClipboard();
   const isHttp = HTTP_URL_PATTERN.test(props.pointer.ref.trim());
   return (
-    <div className="group flex min-w-0 items-start gap-2.5 rounded-lg border border-border/60 bg-card/60 px-3 py-2.5">
+    <div className="flex min-w-0 items-start gap-2 px-4 py-3">
       <div className="min-w-0 flex-1 space-y-1">
         <div className="flex flex-wrap items-center gap-1.5">
-          <Badge variant="outline">{props.pointer.tool}</Badge>
+          <span className="max-w-full truncate text-xs text-muted-foreground">
+            {props.pointer.tool}
+          </span>
           {isHttp ? (
             <button
               type="button"
               className="inline-flex min-w-0 items-center gap-1 text-left text-sm font-medium text-foreground underline-offset-4 hover:underline"
-              onClick={() => void ensureLocalApi().shell.openExternal(props.pointer.ref)}
+              onClick={() => void ensureLocalApi().shell.openExternal(props.pointer.ref.trim())}
             >
               <span className="truncate">{props.pointer.label}</span>
               <ExternalLinkIcon className="size-3 shrink-0 text-muted-foreground" aria-hidden />
@@ -99,35 +116,39 @@ function PointerRow(props: {
           {props.pointer.ref}
         </p>
         {props.pointer.hint.trim().length > 0 ? (
-          <p className="text-xs text-muted-foreground">{props.pointer.hint}</p>
+          <p className="wrap-anywhere text-xs text-muted-foreground">{props.pointer.hint}</p>
         ) : null}
       </div>
       <div className="flex shrink-0 items-center gap-1">
         <Button
-          size="icon-xs"
-          variant="ghost"
+          size="icon-sm"
+          variant="ghost-muted"
           aria-label={gt`Copy pointer reference`}
           onClick={() => copyToClipboard(props.pointer.ref)}
         >
           {isCopied ? <CheckIcon aria-hidden /> : <CopyIcon aria-hidden />}
         </Button>
-        <Button
-          size="icon-xs"
-          variant="ghost"
-          aria-label={gt`Edit pointer ${{ label: props.pointer.label }}`}
-          onClick={() => props.onEdit(props.pointer)}
-        >
-          <PencilIcon aria-hidden />
-        </Button>
-        <Button
-          size="icon-xs"
-          variant="ghost"
-          disabled={props.removing}
-          aria-label={gt`Remove pointer ${{ label: props.pointer.label }}`}
-          onClick={() => props.onRemove(props.pointer)}
-        >
-          <Trash2Icon aria-hidden />
-        </Button>
+        {props.canEdit ? (
+          <>
+            <Button
+              size="icon-sm"
+              variant="ghost-muted"
+              aria-label={gt`Edit pointer ${{ label: props.pointer.label }}`}
+              onClick={() => props.onEdit(props.pointer)}
+            >
+              <PencilIcon aria-hidden />
+            </Button>
+            <Button
+              size="icon-sm"
+              variant="ghost-muted"
+              disabled={props.removing}
+              aria-label={gt`Remove pointer ${{ label: props.pointer.label }}`}
+              onClick={() => props.onRemove(props.pointer)}
+            >
+              <Trash2Icon aria-hidden />
+            </Button>
+          </>
+        ) : null}
       </div>
     </div>
   );
@@ -185,6 +206,7 @@ export function CloudProjectPage(props: { readonly cloudProjectId: string }) {
   const [savingPointer, setSavingPointer] = useState(false);
   const [removingPointerId, setRemovingPointerId] = useState<string | null>(null);
 
+  const [shareOpen, setShareOpen] = useState(false);
   const [shareEmail, setShareEmail] = useState("");
   const [shareRole, setShareRole] = useState<CloudProjectMemberRole>("member");
   const [sharing, setSharing] = useState(false);
@@ -197,17 +219,30 @@ export function CloudProjectPage(props: { readonly cloudProjectId: string }) {
   const serverName = detail?.name ?? "";
   const serverDescription = detail?.description ?? "";
   const serverInstructions = detail?.instructions ?? "";
-  const nameDraft =
-    nameEdit !== null && nameEdit.baseline === serverName ? nameEdit.value : serverName;
-  const descriptionDraft =
-    descriptionEdit !== null && descriptionEdit.baseline === serverDescription
-      ? descriptionEdit.value
-      : serverDescription;
-  const instructionsDraft =
-    instructionsEdit !== null && instructionsEdit.baseline === serverInstructions
-      ? instructionsEdit.value
-      : serverInstructions;
-
+  const nameDraft = nameEdit?.value ?? serverName;
+  const descriptionDraft = descriptionEdit?.value ?? serverDescription;
+  const instructionsDraft = instructionsEdit?.value ?? serverInstructions;
+  const instructionsConflict =
+    detail !== null &&
+    instructionsEdit !== null &&
+    instructionsEdit.baseline !== serverInstructions;
+  const metaConflict =
+    detail !== null &&
+    ((nameEdit !== null && nameEdit.baseline !== serverName) ||
+      (descriptionEdit !== null && descriptionEdit.baseline !== serverDescription));
+  const editDetails = () => {
+    setNameEdit({ baseline: serverName, value: serverName });
+    setDescriptionEdit({ baseline: serverDescription, value: serverDescription });
+  };
+  const editInstructions = () => {
+    setInstructionsEdit({ baseline: serverInstructions, value: serverInstructions });
+    setInstructionsTab("edit");
+  };
+  const title = detail?.name ?? matchingProject?.title ?? gt`Cloud Project`;
+  const signedIn = status?.authState === "signed_in";
+  const canOperate = useAtomValue(cloudProjectsEnvironment.update.permissionAtom(environmentId));
+  const canEdit = signedIn && canOperate && detail !== null;
+  const ownerCount = detail?.members.filter((member) => member.role === "owner").length ?? 0;
   const localProjectId = detail?.localProjectId ?? matchingProject?.id ?? null;
   const projectThreads =
     localProjectId === null || environmentId === null
@@ -225,11 +260,37 @@ export function CloudProjectPage(props: { readonly cloudProjectId: string }) {
     detail !== null &&
     (nameDraft.trim() !== detail.name || descriptionDraft.trim() !== detail.description);
   const instructionsDirty = detail !== null && instructionsDraft !== detail.instructions;
+  const canSaveInstructions =
+    canEdit && instructionsDirty && !instructionsConflict && !savingInstructions;
   const isOwner = detail?.role === "owner";
+
+  const checkDraft = async (field: "details" | "instructions") => {
+    if (environmentId === null || detail === null) return false;
+    const latest = await readLatestCloudProject(environmentId, cloudProjectId);
+    if (latest._tag === "Failure") {
+      toastManager.add({
+        type: "error",
+        title: gt`Could not sync with Atlas`,
+        description: formatEnvironmentQueryError(latest.cause, m),
+      });
+      return false;
+    }
+    const current = latest.value;
+    const unchanged =
+      field === "instructions"
+        ? current.instructions === detail.instructions
+        : current.name === detail.name && current.description === detail.description;
+    if (!unchanged) refreshCloudProjectDetail(environmentId, cloudProjectId);
+    return unchanged;
+  };
 
   const handleSaveMeta = async () => {
     if (environmentId === null || detail === null || nameDraft.trim().length === 0) return;
     setSavingMeta(true);
+    if (!(await checkDraft("details"))) {
+      setSavingMeta(false);
+      return;
+    }
     const result = await updateCmd({
       environmentId,
       input: {
@@ -257,6 +318,10 @@ export function CloudProjectPage(props: { readonly cloudProjectId: string }) {
   const handleSaveInstructions = async () => {
     if (environmentId === null || detail === null) return;
     setSavingInstructions(true);
+    if (!(await checkDraft("instructions"))) {
+      setSavingInstructions(false);
+      return;
+    }
     const result = await updateCmd({
       environmentId,
       input: {
@@ -294,6 +359,7 @@ export function CloudProjectPage(props: { readonly cloudProjectId: string }) {
     }
     refreshCloudProjectsStatus(environmentId);
     refreshCloudProjectDetail(environmentId, cloudProjectId);
+    toastManager.add({ type: "success", title: gt`Synced Cloud Projects` });
   };
 
   const handleStartNewThread = () => {
@@ -319,8 +385,7 @@ export function CloudProjectPage(props: { readonly cloudProjectId: string }) {
     setPointerFormOpen(true);
   };
 
-  const handleSavePointer = async (event: React.FormEvent) => {
-    event.preventDefault();
+  const handleSavePointer = async () => {
     if (
       environmentId === null ||
       pointerTool.trim().length === 0 ||
@@ -358,6 +423,13 @@ export function CloudProjectPage(props: { readonly cloudProjectId: string }) {
 
   const handleRemovePointer = async (pointer: CloudProjectPointer) => {
     if (environmentId === null) return;
+    if (
+      !(await requestConfirmDialog(gt`Remove pointer ${{ label: pointer.label }}?`, {
+        variant: "destructive",
+        initialFocus: "cancel",
+      }))
+    )
+      return;
     setRemovingPointerId(pointer.id);
     const result = await removePointerCmd({
       environmentId,
@@ -376,8 +448,7 @@ export function CloudProjectPage(props: { readonly cloudProjectId: string }) {
     refreshCloudProjectsStatus(environmentId);
   };
 
-  const handleShare = async (event: React.FormEvent) => {
-    event.preventDefault();
+  const handleShare = async () => {
     if (environmentId === null || shareEmail.trim().length === 0) return;
     setSharing(true);
     const result = await shareCmd({
@@ -397,13 +468,21 @@ export function CloudProjectPage(props: { readonly cloudProjectId: string }) {
       });
       return;
     }
+    setShareOpen(false);
     setShareEmail("");
     refreshCloudProjectDetail(environmentId, cloudProjectId);
     refreshCloudProjectsStatus(environmentId);
     toastManager.add({ type: "success", title: gt`Updated project sharing` });
   };
 
-  const handleUnshare = async (userId: string) => {
+  const handleUnshare = async ({ userId, email, name }: CloudProjectDetail["members"][number]) => {
+    if (
+      !(await requestConfirmDialog(gt`Remove ${{ member: email ?? name ?? userId }}?`, {
+        variant: "destructive",
+        initialFocus: "cancel",
+      }))
+    )
+      return;
     if (environmentId === null) return;
     setUnsharingUserId(userId);
     const result = await unshareCmd({
@@ -447,455 +526,467 @@ export function CloudProjectPage(props: { readonly cloudProjectId: string }) {
 
   return (
     <SidebarInset className="flex h-dvh min-w-0 flex-col overflow-hidden">
-      <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border/70 px-6 py-4">
-        <div className="flex min-w-0 items-center gap-3">
-          <div className="grid size-9 shrink-0 place-items-center rounded-lg bg-info/12 text-info">
-            <CloudIcon className="size-5" aria-hidden />
-          </div>
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <h1 className="truncate text-lg font-semibold text-foreground">
-                {detail?.name ?? matchingProject?.title ?? cloudProjectId}
-              </h1>
-              <Badge variant="outline">
-                <T>Cloud</T>
-              </Badge>
-              {detail ? (
-                <Badge variant="secondary">
-                  {detail.role === "owner" ? <T>Owner</T> : <T>Member</T>}
-                </Badge>
-              ) : null}
-            </div>
-            {detail?.description ? (
-              <p className="truncate text-xs text-muted-foreground">{detail.description}</p>
-            ) : null}
-          </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={syncing || environmentId === null}
-            onClick={() => void handleSync()}
+      <WorkspacePageHeader electron={isElectron}>
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          <CloudIcon className="size-4 shrink-0 text-info-foreground" aria-hidden />
+          <SharedTooltipTrigger
+            label={title}
+            render={<h1 className="truncate text-sm font-medium" />}
           >
-            <RefreshCwIcon aria-hidden />
-            <T>Sync</T>
-          </Button>
-          <Button size="sm" variant="outline" onClick={() => setConnectOpen(true)}>
-            <Settings2Icon aria-hidden />
-            <T>Atlas</T>
-          </Button>
+            {title}
+          </SharedTooltipTrigger>
+        </div>
+        <div className="flex shrink-0 items-center gap-1.5">
           <Button
             size="sm"
-            disabled={localProjectId === null || environmentId === null}
+            variant={signedIn ? "default" : "outline"}
+            aria-label={gt`New thread`}
+            disabled={localProjectId === null || environmentId === null || !canOperate}
             onClick={handleStartNewThread}
           >
             <MessageSquarePlusIcon aria-hidden />
-            <T>New thread</T>
+            <span className="max-sm:sr-only">
+              <T>New thread</T>
+            </span>
           </Button>
-          {isOwner ? (
-            <Button
-              size="sm"
-              variant="ghost"
-              aria-label={gt`Delete Cloud Project`}
-              onClick={() => setDeleteConfirmOpen(true)}
+          <Menu>
+            <MenuTrigger
+              render={<Button size="icon-sm" variant="ghost" aria-label={gt`Project actions`} />}
             >
-              <Trash2Icon className="text-destructive" aria-hidden />
-            </Button>
-          ) : null}
+              <EllipsisIcon />
+            </MenuTrigger>
+            <MenuPopup align="end">
+              {canEdit ? (
+                <MenuItem onClick={editDetails}>
+                  <PencilIcon />
+                  <T>Project details</T>
+                </MenuItem>
+              ) : null}
+              <MenuItem
+                disabled={syncing || !canOperate || !signedIn}
+                onClick={() => void handleSync()}
+              >
+                <RefreshCwIcon />
+                <T>Sync</T>
+              </MenuItem>
+              <MenuItem onClick={() => setConnectOpen(true)}>
+                <Settings2Icon />
+                <T>Atlas settings</T>
+              </MenuItem>
+              {isOwner && canEdit ? (
+                <>
+                  <MenuSeparator />
+                  <MenuItem variant="destructive" onClick={() => setDeleteConfirmOpen(true)}>
+                    <Trash2Icon />
+                    <T>Delete Cloud Project</T>
+                  </MenuItem>
+                </>
+              ) : null}
+            </MenuPopup>
+          </Menu>
         </div>
-      </header>
-
-      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5 scrollbar-gutter-both">
-        {status !== null && status.authState !== "signed_in" && detail === null ? (
-          <div className="mx-auto max-w-xl rounded-xl border border-border/70 bg-card p-6 text-center">
-            <CloudIcon className="mx-auto mb-3 size-8 text-info" aria-hidden />
-            <h2 className="text-base font-medium text-foreground">
-              <T>Connect Atlas to load this Cloud Project</T>
-            </h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              <T>
-                Sign in once on Control Plane to sync instructions, pointers, skills, and sharing.
-              </T>
-            </p>
-            <div className="mt-4">
-              <Button onClick={() => setConnectOpen(true)}>
+      </WorkspacePageHeader>
+      <div className="@container/project min-h-0 flex-1 overflow-y-auto">
+        <WorkspacePageContainer width="expanded" className="min-w-0">
+          {status && !signedIn ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4">
+              <div className="min-w-0 space-y-1">
+                <h2 className="text-sm font-medium">
+                  <T>Connect Atlas to load this Cloud Project</T>
+                </h2>
+                <p className="wrap-anywhere text-xs text-muted-foreground">
+                  {status.lastError ??
+                    gt`Sign in once on Control Plane to sync instructions, pointers, skills, and sharing.`}
+                </p>
+              </div>
+              <Button size="sm" onClick={() => setConnectOpen(true)}>
                 <T>Connect Atlas</T>
               </Button>
             </div>
-          </div>
-        ) : loading ? (
-          <p className="text-sm text-muted-foreground">
-            <T>Loading Cloud Project from Atlas…</T>
-          </p>
-        ) : detail === null ? (
-          <div className="mx-auto max-w-xl rounded-xl border border-border/70 bg-card p-6">
+          ) : loading ? (
             <p className="text-sm text-muted-foreground">
-              <T>This Cloud Project could not be loaded from Atlas.</T>
+              <T>Loading Cloud Project from Atlas…</T>
             </p>
-            <div className="mt-3 flex gap-2">
-              <Button size="sm" variant="outline" onClick={() => void handleSync()}>
+          ) : detail === null || status?.lastError ? (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-warning/10 p-4 text-sm"
+            >
+              <span className="min-w-0 flex-1 basis-52 wrap-anywhere">
+                {status?.lastError ?? gt`This Cloud Project could not be loaded from Atlas.`}
+              </span>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!canOperate || syncing}
+                onClick={() => void handleSync()}
+              >
                 <T>Retry sync</T>
               </Button>
-              <Button size="sm" variant="outline" onClick={() => setConnectOpen(true)}>
-                <T>Atlas settings</T>
-              </Button>
             </div>
-          </div>
-        ) : (
-          <div className="mx-auto grid max-w-6xl gap-6 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
-            <div className="grid min-w-0 content-start gap-6">
-              <section className="min-w-0 rounded-xl border border-border/70 bg-card p-4">
-                <div className="mb-3 flex items-center justify-between gap-2">
-                  <h2 className="text-sm font-semibold text-foreground">
-                    <T>Project details</T>
-                  </h2>
-                  {metaDirty ? (
-                    <Button
-                      size="xs"
-                      disabled={savingMeta || nameDraft.trim().length === 0}
-                      onClick={() => void handleSaveMeta()}
-                    >
-                      <SaveIcon aria-hidden />
-                      {savingMeta ? <T>Saving…</T> : <T>Save details</T>}
-                    </Button>
-                  ) : null}
-                </div>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <label className="grid gap-1 text-xs font-medium text-muted-foreground">
-                    <T>Name</T>
-                    <Input
-                      value={nameDraft}
-                      onChange={(event) =>
-                        setNameEdit({ baseline: serverName, value: event.target.value })
-                      }
-                    />
-                  </label>
-                  <label className="grid gap-1 text-xs font-medium text-muted-foreground">
-                    <T>Description</T>
-                    <Input
-                      value={descriptionDraft}
-                      onChange={(event) =>
-                        setDescriptionEdit({
-                          baseline: serverDescription,
-                          value: event.target.value,
-                        })
-                      }
-                      placeholder={gt`What this project is about`}
-                    />
-                  </label>
-                </div>
-              </section>
-
-              <section className="min-w-0 rounded-xl border border-border/70 bg-card p-4">
-                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <h2 className="text-sm font-semibold text-foreground">
-                      <T>Instructions</T>
-                    </h2>
-                    {instructionsDirty ? (
-                      <Badge variant="outline">
-                        <T>Unsaved</T>
-                      </Badge>
-                    ) : null}
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <Button
-                      size="xs"
-                      variant={instructionsTab === "edit" ? "secondary" : "ghost"}
-                      onClick={() => setInstructionsTab("edit")}
-                    >
-                      <T>Edit</T>
-                    </Button>
-                    <Button
-                      size="xs"
-                      variant={instructionsTab === "preview" ? "secondary" : "ghost"}
-                      onClick={() => setInstructionsTab("preview")}
-                    >
-                      <T>Preview</T>
-                    </Button>
-                    <Button
-                      size="xs"
-                      disabled={!instructionsDirty || savingInstructions}
-                      onClick={() => void handleSaveInstructions()}
-                    >
-                      <SaveIcon aria-hidden />
-                      {savingInstructions ? <T>Saving…</T> : <T>Save</T>}
-                    </Button>
-                  </div>
-                </div>
-                {instructionsTab === "edit" ? (
-                  <Textarea
-                    value={instructionsDraft}
-                    onChange={(event) =>
-                      setInstructionsEdit({
-                        baseline: serverInstructions,
-                        value: event.target.value,
-                      })
+          ) : null}
+          {detail ? (
+            <>
+              <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-3 sm:px-4">
+                <span className="inline-flex items-center gap-2">
+                  <CloudProjectBadge />
+                  <span className="text-xs text-muted-foreground">
+                    {isOwner ? <T>Owner</T> : <T>Member</T>}
+                  </span>
+                </span>
+                {detail.description ? (
+                  <p className="min-w-0 wrap-anywhere text-sm text-muted-foreground">
+                    {detail.description}
+                  </p>
+                ) : null}
+              </div>
+              <div className="grid grid-cols-1 items-start gap-6 @min-[54rem]/project:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+                <div className="grid min-w-0 grid-cols-1 gap-6">
+                  <SettingsSection
+                    title={gt`Instructions`}
+                    icon={<FileTextIcon className="size-4 text-muted-foreground" aria-hidden />}
+                    headerAction={
+                      instructionsEdit !== null ? (
+                        <MarkdownMode value={instructionsTab} onChange={setInstructionsTab} />
+                      ) : canEdit ? (
+                        <Button size="xs" variant="outline" onClick={editInstructions}>
+                          <PencilIcon />
+                          <T>Edit</T>
+                        </Button>
+                      ) : null
                     }
-                    onKeyDown={(event) => {
-                      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
-                        event.preventDefault();
-                        if (instructionsDirty && !savingInstructions) {
-                          void handleSaveInstructions();
-                        }
-                      }
-                    }}
-                    rows={12}
-                    placeholder={gt`Write persistent Markdown instructions injected into every thread in this Cloud Project…`}
-                  />
-                ) : instructionsDraft.trim().length === 0 ? (
-                  <p className="rounded-lg border border-dashed border-border/60 px-4 py-8 text-center text-sm text-muted-foreground">
-                    <T>No instructions yet.</T>
-                  </p>
-                ) : (
-                  <div className="rounded-lg border border-border/60 bg-background/60 p-4 text-sm">
-                    <ChatMarkdown text={instructionsDraft} cwd={undefined} />
-                  </div>
-                )}
-              </section>
-
-              <section className="rounded-xl border border-border/70 bg-card p-4">
-                <div className="mb-3 flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <h2 className="text-sm font-semibold text-foreground">
-                      <T>Threads</T>
-                    </h2>
-                    <Badge variant="secondary">{projectThreads.length}</Badge>
-                  </div>
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    disabled={localProjectId === null || environmentId === null}
-                    onClick={handleStartNewThread}
                   >
-                    <PlusIcon aria-hidden />
-                    <T>New thread</T>
-                  </Button>
-                </div>
-                {projectThreads.length === 0 ? (
-                  <p className="rounded-lg border border-dashed border-border/60 px-4 py-6 text-center text-sm text-muted-foreground">
-                    <T>No threads in this Cloud Project yet.</T>
-                  </p>
-                ) : (
-                  <ul className="grid gap-1.5">
-                    {projectThreads.map((thread) => (
-                      <li key={`${thread.environmentId}:${thread.id}`}>
-                        <button
-                          type="button"
-                          className="flex w-full items-center justify-between gap-3 rounded-lg border border-border/50 bg-background/50 px-3 py-2 text-left text-sm transition-colors hover:bg-accent/50"
-                          onClick={() =>
-                            void navigate({
-                              to: "/$environmentId/$threadId",
-                              params: {
-                                environmentId: thread.environmentId,
-                                threadId: thread.id,
-                              },
+                    <div className="grid min-w-0 grid-cols-1 gap-3 p-4">
+                      {instructionsConflict ? (
+                        <AtlasDraftConflict
+                          onReload={editInstructions}
+                          onKeep={() =>
+                            setInstructionsEdit({
+                              baseline: serverInstructions,
+                              value: instructionsDraft,
                             })
                           }
-                        >
-                          <span className="min-w-0 truncate font-medium text-foreground">
-                            {thread.title}
-                          </span>
-                          <span className="shrink-0 text-xs text-muted-foreground">
-                            {new Date(thread.updatedAt).toLocaleDateString()}
-                          </span>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </section>
-            </div>
-
-            <div className="grid min-w-0 content-start gap-6">
-              <section className="min-w-0 rounded-xl border border-border/70 bg-card p-4">
-                <div className="mb-3 flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <Link2Icon className="size-4 text-muted-foreground" aria-hidden />
-                    <h2 className="text-sm font-semibold text-foreground">
-                      <T>Pointers</T>
-                    </h2>
-                    <Badge variant="secondary">{detail.pointers.length}</Badge>
-                  </div>
-                  <Button size="xs" variant="outline" onClick={openAddPointer}>
-                    <PlusIcon aria-hidden />
-                    <T>Add pointer</T>
-                  </Button>
-                </div>
-
-                {pointerFormOpen ? (
-                  <form
-                    className="mb-3 grid gap-2.5 rounded-lg border border-border/70 bg-muted/25 p-3"
-                    onSubmit={(event) => void handleSavePointer(event)}
+                        />
+                      ) : null}
+                      {instructionsEdit !== null && instructionsTab === "edit" ? (
+                        <Textarea
+                          aria-label={gt`Instructions`}
+                          value={instructionsDraft}
+                          disabled={savingInstructions}
+                          onChange={(event) =>
+                            setInstructionsEdit({ ...instructionsEdit, value: event.target.value })
+                          }
+                          onKeyDown={(event) => {
+                            if (
+                              (event.metaKey || event.ctrlKey) &&
+                              event.key.toLowerCase() === "s"
+                            ) {
+                              event.preventDefault();
+                              if (canSaveInstructions) void handleSaveInstructions();
+                            }
+                          }}
+                          rows={12}
+                          placeholder={gt`Goals, style guidance, background context…`}
+                        />
+                      ) : instructionsDraft.trim().length === 0 ? (
+                        <p className="text-sm text-muted-foreground">
+                          <T>No instructions yet.</T>
+                        </p>
+                      ) : (
+                        <ProjectMarkdown text={instructionsDraft} />
+                      )}
+                      {instructionsEdit !== null ? (
+                        <div className="flex flex-wrap items-center justify-end gap-2">
+                          {instructionsDirty ? (
+                            <span className="me-auto text-xs text-muted-foreground">
+                              <T>Unsaved</T>
+                            </span>
+                          ) : null}
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            disabled={savingInstructions}
+                            onClick={() => setInstructionsEdit(null)}
+                          >
+                            <T>Cancel</T>
+                          </Button>
+                          <Button
+                            size="sm"
+                            disabled={!canSaveInstructions}
+                            onClick={() => void handleSaveInstructions()}
+                          >
+                            {savingInstructions ? <T>Saving…</T> : <T>Save</T>}
+                          </Button>
+                        </div>
+                      ) : null}
+                    </div>
+                  </SettingsSection>
+                  <SettingsSection
+                    title={gt`Threads`}
+                    icon={
+                      <MessagesSquareIcon className="size-4 text-muted-foreground" aria-hidden />
+                    }
+                    titleAction={
+                      <Badge size="sm" variant="secondary">
+                        {projectThreads.length}
+                      </Badge>
+                    }
                   >
-                    <div className="grid grid-cols-2 gap-2">
-                      <Input
-                        value={pointerTool}
-                        onChange={(event) => setPointerTool(event.target.value)}
-                        placeholder={gt`Tool (e.g. notion, url)`}
-                        required
-                      />
-                      <Input
-                        value={pointerLabel}
-                        onChange={(event) => setPointerLabel(event.target.value)}
-                        placeholder={gt`Label`}
-                        required
-                      />
-                    </div>
-                    <Input
-                      value={pointerRef}
-                      onChange={(event) => setPointerRef(event.target.value)}
-                      placeholder={gt`URL or external ID`}
-                      dir="ltr"
-                      required
-                    />
-                    <Input
-                      value={pointerHint}
-                      onChange={(event) => setPointerHint(event.target.value)}
-                      placeholder={gt`Hint for agents (optional)`}
-                    />
-                    <div className="flex justify-end gap-2">
-                      <Button
-                        type="button"
-                        size="xs"
-                        variant="outline"
-                        onClick={() => setPointerFormOpen(false)}
-                      >
-                        <T>Cancel</T>
-                      </Button>
-                      <Button type="submit" size="xs" disabled={savingPointer}>
-                        {savingPointer ? (
-                          <T>Saving…</T>
-                        ) : editingPointerId !== null ? (
-                          <T>Update pointer</T>
-                        ) : (
-                          <T>Add pointer</T>
-                        )}
-                      </Button>
-                    </div>
-                  </form>
-                ) : null}
-
-                {detail.pointers.length === 0 ? (
-                  <p className="rounded-lg border border-dashed border-border/60 px-4 py-6 text-center text-sm text-muted-foreground">
-                    <T>No external pointers yet. Add links to Notion, Linear, docs, or URLs.</T>
-                  </p>
-                ) : (
-                  <div className="grid min-w-0 gap-2">
-                    {detail.pointers.map((pointer) => (
-                      <PointerRow
-                        key={pointer.id}
-                        pointer={pointer}
-                        onEdit={openEditPointer}
-                        onRemove={(item) => void handleRemovePointer(item)}
-                        removing={removingPointerId === pointer.id}
-                      />
-                    ))}
-                  </div>
-                )}
-              </section>
-
-              <CloudProjectSkillsSection
-                environmentId={environmentId}
-                cloudProjectId={cloudProjectId}
-                skills={detail.skills}
-                signedIn={status === null || status.authState === "signed_in"}
-              />
-
-              <section className="min-w-0 rounded-xl border border-border/70 bg-card p-4">
-                <div className="mb-3 flex items-center gap-2">
-                  <UsersIcon className="size-4 text-muted-foreground" aria-hidden />
-                  <h2 className="text-sm font-semibold text-foreground">
-                    <T>Sharing</T>
-                  </h2>
-                  <Badge variant="secondary">{detail.members.length}</Badge>
+                    {projectThreads.length === 0 ? (
+                      <p className="px-4 py-3 text-sm text-muted-foreground">
+                        <T>No threads in this Cloud Project yet.</T>
+                      </p>
+                    ) : (
+                      projectThreads.map((thread) => (
+                        <Link
+                          key={thread.id}
+                          to="/$environmentId/$threadId"
+                          params={{ environmentId: thread.environmentId, threadId: thread.id }}
+                          className="flex min-w-0 items-center justify-between gap-3 px-4 py-3 text-sm hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                        >
+                          <span className="truncate">{thread.title}</span>
+                          <time
+                            dateTime={thread.updatedAt}
+                            className="shrink-0 text-xs tabular-nums text-muted-foreground"
+                          >
+                            {new Date(thread.updatedAt).toLocaleDateString()}
+                          </time>
+                        </Link>
+                      ))
+                    )}
+                  </SettingsSection>
                 </div>
-
-                {isOwner ? (
-                  <form className="mb-3 grid gap-2" onSubmit={(event) => void handleShare(event)}>
-                    <Input
-                      type="email"
-                      value={shareEmail}
-                      onChange={(event) => setShareEmail(event.target.value)}
-                      placeholder={gt`Invite by email…`}
-                      required
-                    />
-                    <div className="flex items-center gap-2">
-                      <div className="min-w-0 flex-1">
-                        <Select
-                          value={shareRole}
-                          onValueChange={(value) => {
-                            if (value === "owner" || value === "member") setShareRole(value);
+                <div className="grid min-w-0 grid-cols-1 gap-6">
+                  <SettingsSection
+                    title={gt`Pointers`}
+                    icon={<Link2Icon className="size-4 text-muted-foreground" aria-hidden />}
+                    headerAction={
+                      canEdit ? (
+                        <Button size="xs" variant="outline" onClick={openAddPointer}>
+                          <PlusIcon />
+                          <T>Add pointer</T>
+                        </Button>
+                      ) : null
+                    }
+                  >
+                    {detail.pointers.length === 0 ? (
+                      <p className="px-4 py-3 text-sm text-muted-foreground">
+                        <T>No external pointers yet. Add links to Notion, Linear, docs, or URLs.</T>
+                      </p>
+                    ) : (
+                      detail.pointers.map((pointer) => (
+                        <PointerRow
+                          key={pointer.id}
+                          pointer={pointer}
+                          canEdit={canEdit}
+                          onEdit={openEditPointer}
+                          onRemove={(item) => void handleRemovePointer(item)}
+                          removing={removingPointerId === pointer.id}
+                        />
+                      ))
+                    )}
+                  </SettingsSection>
+                  <CloudProjectSkillsSection
+                    environmentId={environmentId}
+                    cloudProjectId={cloudProjectId}
+                    skills={detail.skills}
+                    signedIn={signedIn}
+                  />
+                  <SettingsSection
+                    title={gt`Sharing`}
+                    icon={<UsersIcon className="size-4 text-muted-foreground" aria-hidden />}
+                    headerAction={
+                      isOwner && canEdit ? (
+                        <Button
+                          size="xs"
+                          variant="outline"
+                          onClick={() => {
+                            setShareRole("member");
+                            setShareEmail("");
+                            setShareOpen(true);
                           }}
                         >
-                          <SelectTrigger size="sm" aria-label={gt`Member role`}>
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectPopup>
-                            <SelectItem value="member">
-                              <T>Member</T>
-                            </SelectItem>
-                            <SelectItem value="owner">
-                              <T>Owner</T>
-                            </SelectItem>
-                          </SelectPopup>
-                        </Select>
-                      </div>
-                      <Button
-                        type="submit"
-                        size="sm"
-                        disabled={sharing || shareEmail.trim().length === 0}
+                          <UserPlusIcon />
+                          <T>Share</T>
+                        </Button>
+                      ) : null
+                    }
+                  >
+                    {detail.members.map((member) => (
+                      <div
+                        key={member.userId}
+                        className="flex min-w-0 items-center gap-2 px-4 py-3"
                       >
-                        <UserPlusIcon aria-hidden />
-                        <T>Share</T>
-                      </Button>
-                    </div>
-                  </form>
-                ) : null}
-
-                <ul className="grid gap-2">
-                  {detail.members.map((member) => (
-                    <li
-                      key={member.userId}
-                      className="flex items-center justify-between gap-2 rounded-lg border border-border/50 bg-background/50 px-3 py-2"
-                    >
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-medium text-foreground">
-                          {member.name ?? member.email ?? member.userId}
-                        </p>
-                        {member.email && member.name ? (
-                          <p className="truncate text-xs text-muted-foreground">{member.email}</p>
-                        ) : null}
-                      </div>
-                      <div className="flex shrink-0 items-center gap-1.5">
-                        <Badge variant="outline">
+                        <div className="min-w-0 flex-1">
+                          <p className="wrap-anywhere text-sm font-medium">
+                            {member.name ?? member.email ?? member.userId}
+                          </p>
+                          {member.name && member.email ? (
+                            <p className="wrap-anywhere text-xs text-muted-foreground">
+                              {member.email}
+                            </p>
+                          ) : null}
+                        </div>
+                        <span className="text-xs text-muted-foreground">
                           {member.role === "owner" ? <T>Owner</T> : <T>Member</T>}
-                        </Badge>
-                        {isOwner &&
-                        (member.role !== "owner" ||
-                          detail.members.filter((entry) => entry.role === "owner").length > 1) ? (
+                        </span>
+                        {isOwner && canEdit && (member.role !== "owner" || ownerCount > 1) ? (
                           <Button
-                            size="icon-xs"
-                            variant="ghost"
+                            size="icon-sm"
+                            variant="ghost-muted"
                             disabled={unsharingUserId === member.userId}
                             aria-label={gt`Remove ${{ member: member.email ?? member.userId }}`}
-                            onClick={() => void handleUnshare(member.userId)}
+                            onClick={() => void handleUnshare(member)}
                           >
-                            <Trash2Icon aria-hidden />
+                            <Trash2Icon />
                           </Button>
                         ) : null}
                       </div>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            </div>
-          </div>
-        )}
+                    ))}
+                  </SettingsSection>
+                </div>
+              </div>
+            </>
+          ) : null}
+        </WorkspacePageContainer>
       </div>
 
-      <Dialog open={deleteConfirmOpen} onOpenChange={setDeleteConfirmOpen}>
+      <ProjectFormDialog
+        open={nameEdit !== null}
+        title={gt`Project details`}
+        submitLabel={gt`Save details`}
+        busy={savingMeta}
+        disabled={!canEdit || metaConflict || !metaDirty || nameDraft.trim().length === 0}
+        onClose={() => {
+          setNameEdit(null);
+          setDescriptionEdit(null);
+        }}
+        onSubmit={() => void handleSaveMeta()}
+      >
+        {metaConflict ? (
+          <AtlasDraftConflict
+            onReload={editDetails}
+            onKeep={() => {
+              setNameEdit({ baseline: serverName, value: nameDraft });
+              setDescriptionEdit({ baseline: serverDescription, value: descriptionDraft });
+            }}
+          />
+        ) : null}
+        <label>
+          <T>Name</T>
+          <Input
+            required
+            value={nameDraft}
+            onChange={(event) =>
+              setNameEdit({ baseline: nameEdit?.baseline ?? serverName, value: event.target.value })
+            }
+          />
+        </label>
+        <label>
+          <T>Description</T>
+          <Textarea
+            rows={3}
+            value={descriptionDraft}
+            onChange={(event) =>
+              setDescriptionEdit({
+                baseline: descriptionEdit?.baseline ?? serverDescription,
+                value: event.target.value,
+              })
+            }
+            placeholder={gt`What this project is about`}
+          />
+        </label>
+      </ProjectFormDialog>
+
+      <ProjectFormDialog
+        open={pointerFormOpen}
+        title={editingPointerId === null ? gt`Add pointer` : gt`Edit pointer`}
+        submitLabel={editingPointerId === null ? gt`Add pointer` : gt`Update pointer`}
+        busy={savingPointer}
+        disabled={!canEdit || !pointerTool.trim() || !pointerLabel.trim() || !pointerRef.trim()}
+        onClose={() => setPointerFormOpen(false)}
+        onSubmit={() => void handleSavePointer()}
+      >
+        <label>
+          <T>Label</T>
+          <Input
+            value={pointerLabel}
+            onChange={(event) => setPointerLabel(event.target.value)}
+            required
+          />
+        </label>
+        <label>
+          <T>Tool</T>
+          <Input
+            value={pointerTool}
+            onChange={(event) => setPointerTool(event.target.value)}
+            placeholder={gt`e.g. notion, url`}
+            required
+          />
+        </label>
+        <label>
+          <T>URL or external ID</T>
+          <Input
+            dir="ltr"
+            value={pointerRef}
+            onChange={(event) => setPointerRef(event.target.value)}
+            required
+          />
+        </label>
+        <label>
+          <T>Hint for agents (optional)</T>
+          <Input value={pointerHint} onChange={(event) => setPointerHint(event.target.value)} />
+        </label>
+      </ProjectFormDialog>
+      <ProjectFormDialog
+        open={shareOpen}
+        title={gt`Share ${{ project: title }}`}
+        submitLabel={gt`Share`}
+        busy={sharing}
+        disabled={!canEdit || !isOwner || !shareEmail.trim()}
+        onClose={() => setShareOpen(false)}
+        onSubmit={() => void handleShare()}
+      >
+        <label>
+          <T>Email</T>
+          <Input
+            type="email"
+            autoComplete="email"
+            value={shareEmail}
+            onChange={(event) => setShareEmail(event.target.value)}
+            required
+          />
+        </label>
+        <div className="grid gap-1.5">
+          <span>
+            <T>Member role</T>
+          </span>
+          <Select
+            value={shareRole}
+            onValueChange={(value) => {
+              if (value === "member" || value === "owner") setShareRole(value);
+            }}
+          >
+            <SelectTrigger aria-label={gt`Member role`}>
+              <SelectValue>{shareRole === "owner" ? gt`Owner` : gt`Member`}</SelectValue>
+            </SelectTrigger>
+            <SelectPopup>
+              <SelectItem value="member">
+                <T>Member</T>
+              </SelectItem>
+              <SelectItem value="owner">
+                <T>Owner</T>
+              </SelectItem>
+            </SelectPopup>
+          </Select>
+        </div>
+      </ProjectFormDialog>
+      <Dialog
+        open={deleteConfirmOpen}
+        onOpenChange={(open) => {
+          if (!deleting) setDeleteConfirmOpen(open);
+        }}
+      >
         <DialogPopup className="max-w-md">
           <DialogHeader>
             <DialogTitle>
@@ -910,12 +1001,16 @@ export function CloudProjectPage(props: { readonly cloudProjectId: string }) {
             </DialogDescription>
           </DialogHeader>
           <DialogFooter variant="bare">
-            <Button variant="outline" onClick={() => setDeleteConfirmOpen(false)}>
+            <Button
+              variant="outline"
+              disabled={deleting}
+              onClick={() => setDeleteConfirmOpen(false)}
+            >
               <T>Cancel</T>
             </Button>
             <Button
               variant="destructive"
-              disabled={deleting}
+              disabled={!canEdit || !isOwner || deleting}
               onClick={() => void handleDeleteProject()}
             >
               {deleting ? <T>Deleting…</T> : <T>Delete project</T>}

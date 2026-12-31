@@ -96,6 +96,7 @@ type SavedBackendListRowProps = {
   onRemove: (environment: EnvironmentPresentation) => void;
   onAddRoute: (environment: EnvironmentPresentation) => void;
   /** The map's details open on a machine's routes; the list keeps them folded. */
+  showSandboxPower?: boolean;
   initialRoutesOpen?: boolean;
 };
 
@@ -174,6 +175,7 @@ export function SavedBackendListRow({
   onSetPinned,
   onRemove,
   onAddRoute,
+  showSandboxPower = true,
   initialRoutesOpen = false,
 }: SavedBackendListRowProps) {
   const messages = useMessages();
@@ -445,7 +447,7 @@ export function SavedBackendListRow({
           appearance="icon"
         />
       ) : null}
-      <BoatSandboxPowerControl environmentId={environmentId} />
+      {showSandboxPower ? <BoatSandboxPowerControl environmentId={environmentId} /> : null}
       <span className="group/pin inline-flex">
         <SharedTooltipTrigger
           render={

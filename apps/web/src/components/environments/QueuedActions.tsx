@@ -31,7 +31,10 @@ const COMMAND_LABELS: Readonly<Record<string, string>> = {
 export function QueuedActions({ fleetNode }: { fleetNode: FleetNode }) {
   const gt = useGT();
   return (
-    <ul className="flex max-h-40 flex-col gap-1 overflow-y-auto" aria-label={gt`Waiting to send`}>
+    <ul
+      className="@container flex max-h-56 flex-col divide-y divide-border/60 overflow-y-auto"
+      aria-label={gt`Waiting to send`}
+    >
       {fleetNode.queue.map((action) => (
         <QueuedActionRow key={action.id} action={action} hub={fleetNode.hubEnvironmentId} />
       ))}
@@ -90,40 +93,43 @@ function QueuedActionRow({
   };
 
   return (
-    <li className="flex items-center gap-2 text-xs">
-      <span className="shrink-0 text-muted-foreground">{label}</span>
-      <span className="min-w-0 flex-1 truncate">
-        {action.status === "failed" && action.error !== null ? (
-          <span className="text-destructive-foreground">{action.error}</span>
+    <li className="flex flex-col gap-1 py-2 text-xs first:pt-0 last:pb-0 @min-[24rem]:flex-row @min-[24rem]:items-center @min-[24rem]:gap-3">
+      <div className="min-w-0 flex-1">
+        <p className="line-clamp-2 wrap-anywhere">
+          <span className="me-1.5 font-medium text-muted-foreground">{label}</span>
+          {text}
+        </p>
+        {action.status === "failed" ? (
+          <p className="mt-1 wrap-anywhere text-error-foreground">{action.error ?? gt`Failed`}</p>
+        ) : null}
+      </div>
+      <div className="flex items-center justify-end gap-1">
+        {action.status === "delivering" ? (
+          <span className="shrink-0 text-muted-foreground">{gt`Sending…`}</span>
         ) : (
-          text
-        )}
-      </span>
-      {action.status === "delivering" ? (
-        <span className="shrink-0 text-muted-foreground">{gt`Sending…`}</span>
-      ) : (
-        <>
-          {action.status === "failed" ? (
+          <>
+            {action.status === "failed" ? (
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={!canEdit || busy}
+                onClick={() => void run(retryQueued(input), gt`Could not send it again`)}
+              >
+                {gt`Retry`}
+              </Button>
+            ) : null}
             <Button
               size="xs"
               variant="ghost"
               disabled={!canEdit || busy}
-              onClick={() => void run(retryQueued(input), gt`Could not send it again`)}
+              aria-label={gt`Cancel ${{ action: text ?? label }}`}
+              onClick={() => void cancel()}
             >
-              {gt`Retry`}
+              {gt`Cancel`}
             </Button>
-          ) : null}
-          <Button
-            size="xs"
-            variant="ghost"
-            disabled={!canEdit || busy}
-            aria-label={gt`Cancel ${{ action: text ?? label }}`}
-            onClick={() => void cancel()}
-          >
-            {gt`Cancel`}
-          </Button>
-        </>
-      )}
+          </>
+        )}
+      </div>
     </li>
   );
 }

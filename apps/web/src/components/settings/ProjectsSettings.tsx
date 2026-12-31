@@ -75,22 +75,32 @@ export function ProjectsSettings() {
               title={gt`Choose a project`}
               description={gt`Choose a project to manage its name, icon, checkouts and actions.`}
             >
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => openCommandPalette({ open: "add-project" })}
-              >
-                <FolderPlusIcon />
-                <T>Add project</T>
-              </Button>
-              <Button size="sm" variant="outline" onClick={() => setNewCloudProjectOpen(true)}>
-                <CloudIcon />
-                <T>New Cloud Project</T>
-              </Button>
-              <Button size="sm" variant="ghost" onClick={() => setAtlasConnectOpen(true)}>
-                <T>Atlas settings</T>
-              </Button>
+              <div className="flex flex-wrap justify-center gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => openCommandPalette({ open: "add-project" })}
+                >
+                  <FolderPlusIcon />
+                  <T>Add project</T>
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => setNewCloudProjectOpen(true)}>
+                  <CloudIcon />
+                  <T>New Cloud Project</T>
+                </Button>
+              </div>
             </PageEmptyState>
+            <SettingsSection title={gt`Atlas`} hideTitle>
+              <SettingsRow
+                title={gt`Atlas Cloud Projects`}
+                description={gt`Sync instructions, pointers and skills across your projects.`}
+                control={
+                  <Button size="sm" variant="outline" onClick={() => setAtlasConnectOpen(true)}>
+                    <T>Atlas settings</T>
+                  </Button>
+                }
+              />
+            </SettingsSection>
             <ImportProjectsSection />
             {projectScopeMenuGroups(groups, value).length > 0 ? (
               <SettingsSection title={gt`Your projects`} variant="plain">

@@ -1,3 +1,4 @@
+import { SettingsSection } from "../settings/settingsLayout";
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type {
@@ -26,7 +27,7 @@ import {
 } from "~/state/cloudProjects";
 import { formatEnvironmentQueryError } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
-import { Badge } from "../ui/badge";
+
 import { Button } from "../ui/button";
 import {
   Dialog,
@@ -40,7 +41,7 @@ import { toastManager } from "../ui/toast";
 import { CloudProjectSkillDialog, type SkillSaveResult } from "./CloudProjectSkillDialog";
 
 const HTTP_URL_PATTERN = /^https?:\/\//i;
-const MAX_VISIBLE_FILE_BADGES = 6;
+const MAX_VISIBLE_FILES = 2;
 
 export type SkillLoadResult =
   | { readonly ok: true; readonly skill: CloudProjectSkillDetail }
@@ -62,11 +63,11 @@ function SkillRow(props: {
   const gt = useGT();
   const trimmedSource = props.skill.source.trim();
   const isHttpSource = HTTP_URL_PATTERN.test(trimmedSource);
-  const visibleFiles = props.skill.filePaths.slice(0, MAX_VISIBLE_FILE_BADGES);
+  const visibleFiles = props.skill.filePaths.slice(0, MAX_VISIBLE_FILES);
   const hiddenFileCount = props.skill.filePaths.length - visibleFiles.length;
 
   return (
-    <div className="group flex min-w-0 items-start gap-2.5 rounded-lg border border-border/60 bg-card/60 px-3 py-2.5">
+    <div className="flex min-w-0 items-start gap-2 px-4 py-3">
       <div className="min-w-0 flex-1 space-y-1.5">
         <div className="min-w-0">
           <button
@@ -80,22 +81,20 @@ function SkillRow(props: {
           </button>
         </div>
         {props.skill.description.trim().length > 0 ? (
-          <p className="text-xs text-muted-foreground">{props.skill.description}</p>
+          <p className="wrap-anywhere text-xs text-muted-foreground">{props.skill.description}</p>
         ) : null}
-        <div className="flex flex-wrap gap-1">
+        <div className="flex min-w-0 flex-wrap gap-x-2 gap-y-1 text-xs text-muted-foreground">
           {visibleFiles.map((filePath) => (
-            <Badge key={filePath} variant="outline">
-              <span className="max-w-44 truncate font-mono" dir="ltr">
-                {filePath}
-              </span>
-            </Badge>
+            <span className="max-w-full truncate font-mono" dir="ltr" key={filePath}>
+              {filePath}
+            </span>
           ))}
           {hiddenFileCount > 0 ? (
-            <Badge variant="secondary">
+            <span>
               <T>
                 +<Var>{hiddenFileCount}</Var> more
               </T>
-            </Badge>
+            </span>
           ) : null}
         </div>
         {trimmedSource.length > 0 ? (
@@ -118,7 +117,7 @@ function SkillRow(props: {
       </div>
       <div className="flex shrink-0 items-center gap-1">
         <Button
-          size="icon-xs"
+          size="icon-sm"
           variant="ghost"
           disabled={props.disabled}
           aria-label={
@@ -132,7 +131,7 @@ function SkillRow(props: {
         </Button>
         {props.canRemove ? (
           <Button
-            size="icon-xs"
+            size="icon-sm"
             variant="ghost"
             disabled={props.disabled || props.removing}
             aria-label={gt`Remove skill ${{ name: props.skill.name }}`}
@@ -233,32 +232,29 @@ export function CloudProjectSkillsSectionView(props: {
 
   return (
     <>
-      <section id="skills" className="min-w-0 rounded-xl border border-border/70 bg-card p-4">
-        <div className="mb-3 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <BookOpenIcon className="size-4 text-muted-foreground" aria-hidden />
-            <h2 className="text-sm font-semibold text-foreground">
-              <T>Skills</T>
-            </h2>
-            <Badge variant="secondary">{props.skills.length}</Badge>
-          </div>
-          {canWrite ? (
+      <SettingsSection
+        id="skills"
+        title={gt`Skills`}
+        className="min-w-0"
+        icon={<BookOpenIcon className="size-4 text-muted-foreground" aria-hidden />}
+        headerAction={
+          canWrite ? (
             <Button size="xs" variant="outline" disabled={props.disabled} onClick={openCreateSkill}>
               <PlusIcon aria-hidden />
               <T>Add skill</T>
             </Button>
-          ) : null}
-        </div>
-
+          ) : null
+        }
+      >
         {props.skills.length === 0 ? (
-          <p className="rounded-lg border border-dashed border-border/60 px-4 py-6 text-center text-sm text-muted-foreground">
+          <p className="px-4 py-3 text-sm text-muted-foreground">
             <T>
               No project skills yet. Add Agent Skills here to load them automatically in this Cloud
               Project.
             </T>
           </p>
         ) : (
-          <div className="grid min-w-0 gap-2">
+          <>
             {props.skills.map((skill) => (
               <SkillRow
                 key={skill.id}
@@ -271,9 +267,9 @@ export function CloudProjectSkillsSectionView(props: {
                 removing={removingSkillId === skill.id}
               />
             ))}
-          </div>
+          </>
         )}
-      </section>
+      </SettingsSection>
 
       <CloudProjectSkillDialog
         open={dialogOpen}

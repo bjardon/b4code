@@ -26,7 +26,8 @@ export function useFleetComposerBanner(
   const gt = useGT();
   const messages = useMessages();
   const fleetNode = useFleetNode(environmentId);
-  const stopping = usePoweredSandbox(environmentId)?.status.power === "stopping";
+  const sandbox = usePoweredSandbox(environmentId);
+  const stopping = sandbox?.status.power === "stopping";
   const throughHub = useReachedThroughHub(environmentId);
   if (environmentId === null || fleetNode === null) return null;
   const { node, queue } = fleetNode;
@@ -57,8 +58,9 @@ export function useFleetComposerBanner(
       title: stopping
         ? gt`${{ environment: label }} is stopping`
         : gt`${{ environment: label }} is asleep`,
-      description:
-        saved === null
+      description: !sandbox?.mayWake
+        ? undefined
+        : saved === null
           ? gt`Send a message to wake it.`
           : gt`Saved copy from ${{ time: saved }}. Send a message to wake it.`,
     },
@@ -85,7 +87,7 @@ export function useFleetComposerBanner(
         </div>
       ) : undefined,
     actions:
-      status === "asleep" ? (
+      status === "asleep" && sandbox?.mayWake ? (
         <Button size="xs" variant="ghost" onClick={() => void wakeAndReport(environmentId)}>
           {gt`Wake`}
         </Button>
@@ -120,12 +122,15 @@ export function useBoatSandboxComposerBanner(
       ? stopping
         ? gt`It has to finish stopping first, which can take a few minutes. Messages you send now go out once it's up.`
         : gt`Messages you send now go out once it's up, in about a minute.`
-      : gt`Send a message to wake it, or wake it now.`,
-    actions: starting ? undefined : (
-      <Button size="xs" variant="ghost" onClick={() => void wakeAndReport(environmentId)}>
-        {gt`Wake`}
-      </Button>
-    ),
+      : sandbox.mayWake
+        ? gt`Send a message to wake it, or wake it now.`
+        : undefined,
+    actions:
+      starting || !sandbox.mayWake ? undefined : (
+        <Button size="xs" variant="ghost" onClick={() => void wakeAndReport(environmentId)}>
+          {gt`Wake`}
+        </Button>
+      ),
   };
 }
 
@@ -152,7 +157,7 @@ async function wakeAndReport(environmentId: EnvironmentId): Promise<boolean> {
  */
 export function wakeSandboxThenSend(environmentId: EnvironmentId, send: () => void): boolean {
   const sandbox = readPoweredSandbox(environmentId);
-  if (sandbox === null) return false;
+  if (!sandbox?.mayWake) return false;
   if (useSandboxWakes.getState().waking.has(environmentId)) {
     toastManager.add(
       stackedThreadToast({

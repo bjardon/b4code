@@ -1,3 +1,4 @@
+import { CloudProjectBadge } from "../cloudProjects/CloudProjectBadge";
 import { Combobox as ComboboxPrimitive } from "@base-ui/react/combobox";
 import { groupIconFallbacks } from "@t3tools/client-runtime/state/project-grouping";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -467,11 +468,7 @@ export function SidebarProjectScopeMenu({
                 >
                   {label}
                 </span>
-                {project?.cloudProjectId ? (
-                  <span className="shrink-0 rounded bg-info/12 px-1.5 py-0.5 text-3xs font-medium leading-none text-info">
-                    <T>Cloud</T>
-                  </span>
-                ) : null}
+                {project?.cloudProjectId ? <CloudProjectBadge /> : null}
                 {project && !project.cloudProjectId && showProjectEnvironments ? (
                   <ProjectEnvironmentBadge
                     group={project}

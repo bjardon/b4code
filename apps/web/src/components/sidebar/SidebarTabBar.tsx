@@ -34,7 +34,7 @@ function SidebarTabItem({
   onClick: () => void;
 }) {
   return (
-    <SidebarMenuItem className="relative shrink-0">
+    <SidebarMenuItem className="relative flex min-w-0 max-w-8 flex-1">
       <SharedTooltipTrigger
         render={
           <SidebarMenuButton

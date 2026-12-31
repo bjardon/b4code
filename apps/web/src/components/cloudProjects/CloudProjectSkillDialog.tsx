@@ -14,7 +14,7 @@ import { T, useGT, Var } from "gt-react";
 import { BookOpenIcon, FileTextIcon, PlusIcon, SaveIcon, Trash2Icon } from "lucide-react";
 import { useState } from "react";
 
-import ChatMarkdown from "../ChatMarkdown";
+import { ProjectMarkdown, MarkdownMode } from "./ProjectMarkdown";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import {
@@ -221,7 +221,7 @@ function SkillEditorForm(props: {
       }}
     >
       <DialogPanel>
-        <div className="grid gap-4">
+        <div className="grid grid-cols-1 gap-4">
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="grid content-start gap-1">
               <label className="grid gap-1 text-xs font-medium text-muted-foreground">
@@ -295,7 +295,7 @@ function SkillEditorForm(props: {
             ) : null}
           </div>
 
-          <div className="grid gap-2.5 rounded-lg border border-border/70 bg-muted/20 p-3">
+          <div className="grid min-w-0 grid-cols-1 gap-3 border-t pt-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
                 <FileTextIcon className="size-3.5 text-muted-foreground" aria-hidden />
@@ -305,7 +305,7 @@ function SkillEditorForm(props: {
                 <Badge variant="secondary">{files.length}</Badge>
               </div>
               {!props.readOnly ? (
-                <div className="flex min-w-0 flex-1 items-center justify-end gap-1.5 sm:max-w-sm">
+                <div className="flex min-w-0 basis-full items-center gap-1.5 sm:max-w-sm sm:flex-1">
                   <Input
                     size="sm"
                     value={newFilePath}
@@ -384,34 +384,9 @@ function SkillEditorForm(props: {
             </div>
 
             <div className="grid gap-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="truncate font-mono text-xs text-muted-foreground" dir="ltr">
-                  {activeFile.path}
-                </span>
-                {isMarkdownFile ? (
-                  <div className="flex items-center gap-1">
-                    <Button
-                      type="button"
-                      size="xs"
-                      variant={markdownTab === "edit" ? "secondary" : "ghost"}
-                      aria-pressed={markdownTab === "edit"}
-                      onClick={() => setMarkdownTab("edit")}
-                    >
-                      <T>Edit</T>
-                    </Button>
-                    <Button
-                      type="button"
-                      size="xs"
-                      variant={markdownTab === "preview" ? "secondary" : "ghost"}
-                      aria-pressed={markdownTab === "preview"}
-                      onClick={() => setMarkdownTab("preview")}
-                    >
-                      <T>Preview</T>
-                    </Button>
-                  </div>
-                ) : null}
-              </div>
-
+              {isMarkdownFile ? (
+                <MarkdownMode value={markdownTab} onChange={setMarkdownTab} />
+              ) : null}
               {isMarkdownFile && markdownTab === "preview" ? (
                 activeFile.content.trim().length === 0 ? (
                   <p className="rounded-lg border border-dashed border-border/60 px-4 py-8 text-center text-sm text-muted-foreground">
@@ -419,7 +394,7 @@ function SkillEditorForm(props: {
                   </p>
                 ) : (
                   <div className="max-h-80 overflow-y-auto rounded-lg border border-border/60 bg-background/70 p-4 text-sm">
-                    <ChatMarkdown text={activeFile.content} cwd={undefined} />
+                    <ProjectMarkdown text={activeFile.content} />
                   </div>
                 )
               ) : (
@@ -519,10 +494,7 @@ export function CloudProjectSkillDialog(props: CloudProjectSkillDialogProps) {
             </span>
           </DialogTitle>
           <DialogDescription>
-            <T>
-              Project-scoped Agent Skills are synced from Atlas and automatically available to
-              Claude Code, Codex, and Antigravity in this Cloud Project.
-            </T>
+            <T>Atlas makes this skill available to agents in this project.</T>
           </DialogDescription>
         </DialogHeader>
 

@@ -1,7 +1,10 @@
+import { isThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
+import { useQuietThreadShells } from "~/state/entities";
+import { requestConfirmDialog } from "~/confirmDialog";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as DateTime from "effect/DateTime";
 import { PowerIcon, PowerOffIcon } from "lucide-react";
-import { useGT } from "gt-react";
+import { part, plural, useGT } from "gt-react";
 
 import {
   stopSandbox,
@@ -16,15 +19,7 @@ import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 
-function formatClockTime(dateTime: DateTime.Utc) {
-  return new Date(DateTime.toEpochMillis(dateTime)).toLocaleTimeString([], {
-    hour: "numeric",
-    minute: "2-digit",
-  });
-}
-
-/** "stops in 12 min", turning into the clock time while hovered. */
-export function SandboxStopsIn({ stopsAt }: { stopsAt: DateTime.Utc }) {
+function SandboxStopsIn({ stopsAt }: { stopsAt: DateTime.Utc }) {
   const gt = useGT();
   const now = Date.parse(`${useNowMinute()}Z`);
   const left = Math.max(0, Math.floor((DateTime.toEpochMillis(stopsAt) - now) / 60_000));
@@ -38,13 +33,35 @@ export function SandboxStopsIn({ stopsAt }: { stopsAt: DateTime.Utc }) {
         : minutes === 0
           ? gt`stops in ${{ hours }} h`
           : gt`stops in ${{ hours }} h ${{ minutes }} min`;
-  return (
-    <span className="group/stops">
-      <span className="group-hover/stops:hidden">{countdown}</span>
-      <span className="hidden group-hover/stops:inline">
-        {gt`stops at ${{ time: formatClockTime(stopsAt) }}`}
-      </span>
-    </span>
+  return <time dateTime={DateTime.formatIso(stopsAt)}>{countdown}</time>;
+}
+
+export function SandboxSummary({
+  power,
+  working,
+  compact = false,
+}: {
+  power: NonNullable<ReturnType<typeof useSandboxPower>>;
+  working: number;
+  compact?: boolean;
+}) {
+  const gt = useGT();
+  const { status } = power.sandbox;
+  if (power.power !== "running" || !status.serverAnswering || power.stopError !== null)
+    return power.text;
+  const activity =
+    working > 0 ? (
+      gt`Kept awake`
+    ) : status.stopsAt !== null ? (
+      <SandboxStopsIn stopsAt={status.stopsAt} />
+    ) : null;
+  if (activity === null) return power.text;
+  return compact ? (
+    activity
+  ) : (
+    <>
+      {power.text} · {activity}
+    </>
   );
 }
 
@@ -72,7 +89,17 @@ export function useSandboxPower(environmentId: EnvironmentId) {
       });
     });
   };
-  const stop = async () => {
+  const stop = async (working: number) => {
+    if (
+      working > 0 &&
+      !(await requestConfirmDialog(
+        gt`Stop ${{ label }}?` +
+          "\n\n" +
+          gt`${plural({ count: working }, { one: part`${{ count: working }} thread is working on ${{ label }}. Stopping ends it.`, other: part`${{ count: working }} threads are working on ${{ label }}. Stopping ends them.` })}`,
+        { variant: "destructive", initialFocus: "cancel" },
+      ))
+    )
+      return;
     const failure = await stopSandbox(environmentId);
     if (failure !== null) {
       toastManager.add({
@@ -105,8 +132,8 @@ export function useSandboxPower(environmentId: EnvironmentId) {
     text,
     wakesAfterStop,
     stopError,
-    canWake: canWakeSandbox(status.power, { waking, stopping }),
-    canStop: power === "running",
+    canWake: sandbox.mayWake && canWakeSandbox(status.power, { waking, stopping }),
+    canStop: sandbox.mayStop && power === "running",
     wake,
     stop,
   };
@@ -119,6 +146,7 @@ export function useSandboxPower(environmentId: EnvironmentId) {
 export function BoatSandboxPowerControl({ environmentId }: { environmentId: EnvironmentId }) {
   const gt = useGT();
   const power = useSandboxPower(environmentId);
+  const threads = useQuietThreadShells();
   if (power === null) return null;
   const { label, text, canWake, canStop, wake, stop } = power;
 
@@ -132,7 +160,7 @@ export function BoatSandboxPowerControl({ environmentId }: { environmentId: Envi
               <Button
                 type="button"
                 variant="ghost-muted"
-                size="icon-xs"
+                size="icon-sm"
                 aria-label={gt`Wake ${{ label }}`}
                 onClick={wake}
               />
@@ -150,9 +178,15 @@ export function BoatSandboxPowerControl({ environmentId }: { environmentId: Envi
               <Button
                 type="button"
                 variant="ghost-destructive"
-                size="icon-xs"
+                size="icon-sm"
                 aria-label={gt`Stop ${{ label }}`}
-                onClick={() => void stop()}
+                onClick={() =>
+                  void stop(
+                    threads.filter(
+                      (thread) => thread.environmentId === environmentId && isThreadWorking(thread),
+                    ).length,
+                  )
+                }
               />
             }
           >

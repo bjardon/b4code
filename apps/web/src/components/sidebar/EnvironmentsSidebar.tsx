@@ -1,3 +1,4 @@
+import { requestConfirmDialog } from "~/confirmDialog";
 import { connectionStatusText } from "@t3tools/client-runtime/connection";
 import { isThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -42,7 +43,7 @@ import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { useSavedEnvironmentActions } from "../environments/useSavedEnvironmentActions";
 import { JoinedStatus } from "../environments/JoinedStatus";
 import { AddEnvironmentDialog } from "../settings/AddEnvironmentDialog";
-import { SandboxStopsIn, useSandboxPower } from "../settings/BoatSandboxPower";
+import { SandboxSummary, useSandboxPower } from "../settings/BoatSandboxPower";
 import { EnvironmentIconMenu } from "../settings/EnvironmentIconPicker";
 import { RenameEnvironmentDialog } from "../settings/RenameEnvironmentDialog";
 import { Button } from "../ui/button";
@@ -205,21 +206,25 @@ function SandboxesGroupHeader({
   const sandboxes = useAtomValue(poweredSandboxesAtom);
   const waking = useSandboxWakes((state) => state.waking);
   const stopping = useSandboxStops((state) => state.stopping);
-  const [confirmingStop, setConfirmingStop] = useState(false);
 
   const rowsWhere = (
+    permission: "mayWake" | "mayStop",
     matches: (power: BoatSandboxPower, actions: SandboxActions) => boolean,
   ): ReadonlyArray<EnvironmentPresentation> =>
     rows.filter(({ environmentId }) => {
-      const power = sandboxes.get(environmentId)?.status.power;
+      const sandbox = sandboxes.get(environmentId);
+      if (!sandbox?.[permission]) return false;
       const actions = {
         waking: waking.has(environmentId),
         stopping: stopping.has(environmentId),
       };
-      return power !== undefined && matches(power, actions);
+      return matches(sandbox.status.power, actions);
     });
-  const wakeable = rowsWhere(canWakeSandbox);
-  const stoppable = rowsWhere((power, actions) => shownSandboxPower(power, actions) === "running");
+  const wakeable = rowsWhere("mayWake", canWakeSandbox);
+  const stoppable = rowsWhere(
+    "mayStop",
+    (power, actions) => shownSandboxPower(power, actions) === "running",
+  );
   const working = stoppable.reduce(
     (total, row) => total + (workingByEnvironment.get(row.environmentId) ?? 0),
     0,
@@ -236,8 +241,17 @@ function SandboxesGroupHeader({
       });
     }
   };
-  const stopAll = () => {
-    setConfirmingStop(false);
+  const stopAll = async () => {
+    if (
+      working > 0 &&
+      !(await requestConfirmDialog(
+        gt`Stop all sandboxes?` +
+          "\n\n" +
+          gt`${plural({ count: working }, { one: part`${{ count: working }} thread is working in these sandboxes. Stopping them ends it.`, other: part`${{ count: working }} threads are working in these sandboxes. Stopping them ends them.` })}`,
+        { variant: "destructive", initialFocus: "cancel" },
+      ))
+    )
+      return;
     for (const row of stoppable) {
       void stopSandbox(row.environmentId).then((failure) => {
         if (failure === null) return;
@@ -251,58 +265,41 @@ function SandboxesGroupHeader({
   };
 
   return (
-    <>
-      <div className="group/sandboxes flex items-center gap-1 pt-2 pe-1.5 ps-2">
-        <h3 className="min-w-0 flex-1 truncate py-1 font-medium text-muted-foreground text-xs">
-          {label}
-        </h3>
-        <span className="flex opacity-0 group-focus-within/sandboxes:opacity-100 group-hover/sandboxes:opacity-100 has-data-popup-open:opacity-100 pointer-coarse:opacity-100">
-          <Menu>
-            <MenuTrigger
-              render={
-                <Button
-                  type="button"
-                  variant="ghost-muted"
-                  size="icon-xs"
-                  aria-label={gt`Sandbox actions`}
-                />
-              }
+    <div className="group/sandboxes flex items-center gap-1 pt-2 pe-1.5 ps-2">
+      <h3 className="min-w-0 flex-1 truncate py-1 font-medium text-muted-foreground text-xs">
+        {label}
+      </h3>
+      <span className="flex opacity-0 group-focus-within/sandboxes:opacity-100 group-hover/sandboxes:opacity-100 has-data-popup-open:opacity-100 pointer-coarse:opacity-100">
+        <Menu>
+          <MenuTrigger
+            render={
+              <Button
+                type="button"
+                variant="ghost-muted"
+                size="icon-xs"
+                aria-label={gt`Sandbox actions`}
+              />
+            }
+          >
+            <EllipsisIcon className="size-3.5" />
+          </MenuTrigger>
+          <MenuPopup align="end">
+            <MenuItem disabled={wakeable.length === 0} onClick={wakeAll}>
+              <PowerIcon />
+              {gt`Wake all`}
+            </MenuItem>
+            <MenuItem
+              variant="destructive"
+              disabled={stoppable.length === 0}
+              onClick={() => void stopAll()}
             >
-              <EllipsisIcon className="size-3.5" />
-            </MenuTrigger>
-            <MenuPopup align="end">
-              <MenuItem disabled={wakeable.length === 0} onClick={wakeAll}>
-                <PowerIcon />
-                {gt`Wake all`}
-              </MenuItem>
-              <MenuItem
-                variant="destructive"
-                disabled={stoppable.length === 0}
-                onClick={() => (working > 0 ? setConfirmingStop(true) : stopAll())}
-              >
-                <PowerOffIcon />
-                {gt`Stop all`}
-              </MenuItem>
-            </MenuPopup>
-          </Menu>
-        </span>
-      </div>
-      {confirmingStop ? (
-        <div className="mx-2 mb-1.5 rounded-lg border border-sidebar-border bg-background p-2.5 text-xs">
-          <p>
-            {gt`${plural({ count: working }, { one: part`${{ count: working }} thread is working in these sandboxes. Stopping them ends it.`, other: part`${{ count: working }} threads are working in these sandboxes. Stopping them ends them.` })}`}
-          </p>
-          <div className="mt-2 flex gap-1.5">
-            <Button size="xs" variant="destructive" onClick={stopAll}>
-              {gt`Stop all anyway`}
-            </Button>
-            <Button size="xs" variant="ghost" onClick={() => setConfirmingStop(false)}>
-              {gt`Cancel`}
-            </Button>
-          </div>
-        </div>
-      ) : null}
-    </>
+              <PowerOffIcon />
+              {gt`Stop all`}
+            </MenuItem>
+          </MenuPopup>
+        </Menu>
+      </span>
+    </div>
   );
 }
 
@@ -326,18 +323,11 @@ function EnvironmentSidebarRow({
   const sandbox = useSandboxPower(environment.environmentId);
   const offlineBehindHub = useOfflineBehindHub(environment.environmentId);
   const retryNow = useAtomCommand(environmentCatalog.retryNow);
-  const [confirmingStop, setConfirmingStop] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
   const setPinned = useSetEnvironmentPinned();
   const { enabled } = environment.entry;
   const phase = environment.connection.phase;
   const primary = isPrimary(environment);
-
-  const stop = async () => {
-    if (sandbox === null) return;
-    setConfirmingStop(false);
-    await sandbox.stop();
-  };
 
   const workingText = working > 0 ? gt`${{ count: working }} working` : null;
   let dotClassName: string;
@@ -356,14 +346,7 @@ function EnvironmentSidebarRow({
           : power === "stopped"
             ? "bg-muted-foreground/40"
             : "bg-warning";
-    statusParts = {
-      power: sandbox.text,
-      stops:
-        sandbox.canStop && status.stopsAt !== null ? (
-          <SandboxStopsIn stopsAt={status.stopsAt} />
-        ) : null,
-      working: workingText,
-    };
+    statusParts = { power: <SandboxSummary power={sandbox} working={working} compact /> };
   } else if (!enabled) {
     dotClassName = "bg-muted-foreground/40";
     statusParts = { power: gt`Switched off` };
@@ -418,26 +401,34 @@ function EnvironmentSidebarRow({
           </span>
           <div className={cn("min-w-0 flex-1", !enabled && "opacity-60")}>
             <p className="truncate text-sm">{environment.label}</p>
-            <p className="truncate text-muted-foreground text-xs">
+            <p className="wrap-anywhere text-muted-foreground text-xs">
               <JoinedStatus parts={statusParts} />
             </p>
           </div>
         </Link>
         {sandbox?.canWake ? (
-          <Button size="xs" variant="outline" onClick={sandbox.wake}>
+          <SharedTooltipTrigger
+            render={
+              <Button
+                size="icon-sm"
+                variant="outline"
+                aria-label={gt`Wake ${{ label: environment.label }}`}
+                onClick={sandbox.wake}
+              />
+            }
+            label={gt`Wake`}
+          >
             <PowerIcon />
-            {gt`Wake`}
-          </Button>
+          </SharedTooltipTrigger>
         ) : null}
         {sandbox?.canStop ? (
           <SharedTooltipTrigger
             render={
               <Button
-                size="icon-xs"
+                size="icon-sm"
                 variant="ghost-muted"
                 aria-label={gt`Stop ${{ environment: environment.label }}`}
-                aria-expanded={working > 0 ? confirmingStop : undefined}
-                onClick={() => (working > 0 ? setConfirmingStop((open) => !open) : void stop())}
+                onClick={() => void sandbox.stop(working)}
               />
             }
             label={gt`Stop`}
@@ -505,21 +496,6 @@ function EnvironmentSidebarRow({
           }}
         />
       </div>
-      {confirmingStop && sandbox !== null ? (
-        <div className="mx-2 mb-1.5 rounded-lg border border-sidebar-border bg-background p-2.5 text-xs">
-          <p>
-            {gt`${plural({ count: working }, { one: part`${{ count: working }} thread is working on ${{ label: environment.label }}. Stopping ends it.`, other: part`${{ count: working }} threads are working on ${{ label: environment.label }}. Stopping ends them.` })}`}
-          </p>
-          <div className="mt-2 flex gap-1.5">
-            <Button size="xs" variant="destructive" onClick={() => void stop()}>
-              {gt`Stop anyway`}
-            </Button>
-            <Button size="xs" variant="ghost" onClick={() => setConfirmingStop(false)}>
-              {gt`Cancel`}
-            </Button>
-          </div>
-        </div>
-      ) : null}
     </li>
   );
 }

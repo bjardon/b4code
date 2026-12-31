@@ -6,11 +6,12 @@ import {
   DEFAULT_ATLAS_MCP_URL,
   type CloudProjectsStatus,
 } from "@t3tools/contracts/cloudProjects";
-import * as Option from "effect/Option";
+
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { T, useGT, useMessages, Var } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import {
   CheckCircle2Icon,
+  ChevronRightIcon,
   CloudIcon,
   CopyIcon,
   ExternalLinkIcon,
@@ -27,9 +28,10 @@ import {
   useCloudProjectsAnchorEnvironmentId,
   useCloudProjectsStatus,
 } from "~/state/cloudProjects";
-import { environmentPresentations } from "~/state/presentation";
+
 import { formatEnvironmentQueryError } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { Collapsible, CollapsibleTrigger, CollapsiblePanel } from "../ui/collapsible";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import {
@@ -61,14 +63,13 @@ export function AtlasConnectDialog({
   const m = useMessages();
   const anchorEnvironmentId = useCloudProjectsAnchorEnvironmentId();
   const environmentId = explicitEnvironmentId ?? anchorEnvironmentId;
-  const presentations = useAtomValue(environmentPresentations.presentationsAtom);
-  const presentation = environmentId === null ? undefined : presentations.get(environmentId);
-  const environmentLabel =
-    presentation === undefined
-      ? null
-      : (Option.getOrUndefined(presentation.entry.profile)?.label ??
-        presentation.serverConfig?.environment.label ??
-        environmentId);
+  const canConfigure = useAtomValue(
+    cloudProjectsEnvironment.configure.permissionAtom(environmentId),
+  );
+  const canAuthenticate = useAtomValue(
+    cloudProjectsEnvironment.authStart.permissionAtom(environmentId),
+  );
+  const canSync = useAtomValue(cloudProjectsEnvironment.sync.permissionAtom(environmentId));
 
   const statusResult = useCloudProjectsStatus(open ? environmentId : null);
   const status: CloudProjectsStatus | null = AsyncResult.getOrElse(statusResult, () => null);
@@ -117,6 +118,7 @@ export function AtlasConnectDialog({
     const refresh = () => refreshCloudProjectsStatus(environmentId);
     const onMessage = (event: MessageEvent) => {
       if (
+        event.origin === window.location.origin &&
         typeof event.data === "object" &&
         event.data !== null &&
         "type" in event.data &&
@@ -181,15 +183,15 @@ export function AtlasConnectDialog({
   };
 
   const handleStartSignIn = async () => {
-    if (environmentId === null) return;
+    if (environmentId === null || !canAuthenticate || status === null) return;
     setBusy("start");
     setErrorMessage(null);
     const trimmedClientId = clientId.trim();
     if (
-      status === null ||
-      status.config.mcpUrl !== (mcpUrl.trim() || DEFAULT_ATLAS_MCP_URL) ||
-      (status.config.clientId ?? "") !== trimmedClientId ||
-      (status.config.redirectUri ?? "") !== redirectUri.trim()
+      canConfigure &&
+      (status.config.mcpUrl !== (mcpUrl.trim() || DEFAULT_ATLAS_MCP_URL) ||
+        (status.config.clientId ?? "") !== trimmedClientId ||
+        (status.config.redirectUri ?? "") !== redirectUri.trim())
     ) {
       const saved = await configureCmd({
         environmentId,
@@ -276,6 +278,7 @@ export function AtlasConnectDialog({
     <Dialog
       open={open}
       onOpenChange={(next) => {
+        if (!next && busy !== null) return;
         if (!next) resetForm();
         onOpenChange(next);
       }}
@@ -289,20 +292,13 @@ export function AtlasConnectDialog({
             </span>
           </DialogTitle>
           <DialogDescription>
-            {environmentLabel ? (
-              <T>
-                Connect Atlas on <Var>{environmentLabel}</Var> using Clerk OAuth 2.1 (PKCE S256 with
-                a static public client ID or CIMD metadata URL, without DCR).
-              </T>
-            ) : (
-              <T>Connect Atlas using Clerk OAuth 2.1 (PKCE S256, without DCR).</T>
-            )}
+            <T>Sync instructions, pointers and skills across your projects.</T>
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
-          <div className="grid gap-4">
-            <div className="flex items-center justify-between gap-2 rounded-lg border border-border/70 bg-muted/30 px-3 py-2">
-              <div className="flex items-center gap-2 text-sm">
+          <div className="grid grid-cols-1 gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/70 bg-muted/30 px-3 py-2">
+              <div className="flex flex-wrap items-center gap-2 text-sm">
                 {isSignedIn ? (
                   <>
                     <CheckCircle2Icon className="size-4 text-success" aria-hidden />
@@ -333,7 +329,7 @@ export function AtlasConnectDialog({
                   <Button
                     size="xs"
                     variant="outline"
-                    disabled={busy !== null}
+                    disabled={!canSync || busy !== null}
                     onClick={() => void handleSync()}
                   >
                     <RefreshCwIcon aria-hidden />
@@ -342,7 +338,7 @@ export function AtlasConnectDialog({
                   <Button
                     size="xs"
                     variant="ghost"
-                    disabled={busy !== null}
+                    disabled={!canAuthenticate || busy !== null}
                     onClick={() => void handleSignOut()}
                   >
                     <LogOutIcon aria-hidden />
@@ -352,38 +348,61 @@ export function AtlasConnectDialog({
               ) : null}
             </div>
 
-            <div className="grid gap-3">
-              <label className="grid gap-1 text-xs font-medium text-muted-foreground">
-                <T>Atlas MCP endpoint</T>
-                <Input
-                  value={mcpUrl}
-                  onChange={(event) => setMcpUrlOverride(event.target.value)}
-                  placeholder={DEFAULT_ATLAS_MCP_URL}
-                  spellCheck={false}
-                  dir="ltr"
-                />
-              </label>
-              <label className="grid gap-1 text-xs font-medium text-muted-foreground">
-                <T>OAuth Client ID (static Clerk client ID or HTTPS CIMD URL)</T>
-                <Input
-                  value={clientId}
-                  onChange={(event) => setClientIdOverride(event.target.value)}
-                  placeholder={gt`Clerk client ID or https://…/b4-atlas-client.json`}
-                  spellCheck={false}
-                  dir="ltr"
-                />
-              </label>
-              <label className="grid gap-1 text-xs font-medium text-muted-foreground">
-                <T>Redirect URI (optional)</T>
-                <Input
-                  value={redirectUri}
-                  onChange={(event) => setRedirectUriOverride(event.target.value)}
-                  placeholder={defaultOriginCallback}
-                  spellCheck={false}
-                  dir="ltr"
-                />
-              </label>
-            </div>
+            {canConfigure && !waitingForOAuth ? (
+              <Collapsible
+                key={status?.authState}
+                defaultOpen={status?.authState === "unconfigured"}
+              >
+                <CollapsibleTrigger render={<Button size="sm" variant="ghost-muted" />}>
+                  <ChevronRightIcon className="in-data-panel-open:rotate-90" aria-hidden />
+                  <T>Advanced settings</T>
+                </CollapsibleTrigger>
+                <CollapsiblePanel>
+                  <div className="mt-3 grid gap-3">
+                    <label className="grid gap-1 text-xs font-medium text-muted-foreground">
+                      <T>Atlas MCP endpoint</T>
+                      <Input
+                        value={mcpUrl}
+                        onChange={(event) => setMcpUrlOverride(event.target.value)}
+                        placeholder={DEFAULT_ATLAS_MCP_URL}
+                        spellCheck={false}
+                        dir="ltr"
+                      />
+                    </label>
+                    <label className="grid gap-1 text-xs font-medium text-muted-foreground">
+                      <T>OAuth client ID</T>
+                      <Input
+                        value={clientId}
+                        onChange={(event) => setClientIdOverride(event.target.value)}
+                        placeholder={gt`Clerk client ID or https://…/b4-atlas-client.json`}
+                        spellCheck={false}
+                        dir="ltr"
+                      />
+                    </label>
+                    <label className="grid gap-1 text-xs font-medium text-muted-foreground">
+                      <T>Redirect URI (optional)</T>
+                      <Input
+                        value={redirectUri}
+                        onChange={(event) => setRedirectUriOverride(event.target.value)}
+                        placeholder={defaultOriginCallback}
+                        spellCheck={false}
+                        dir="ltr"
+                      />
+                    </label>
+                    <div className="flex justify-start">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={busy !== null || environmentId === null}
+                        onClick={() => void handleSaveConfig()}
+                      >
+                        <T>Save config</T>
+                      </Button>
+                    </div>
+                  </div>
+                </CollapsiblePanel>
+              </Collapsible>
+            ) : null}
 
             {waitingForOAuth ? (
               <div className="grid gap-3 rounded-lg border border-info/30 bg-info/5 p-3">
@@ -423,6 +442,7 @@ export function AtlasConnectDialog({
                   <Input
                     value={callbackUrl}
                     onChange={(event) => setCallbackUrl(event.target.value)}
+                    aria-label={gt`Paste callback URL…`}
                     placeholder={gt`Paste callback URL…`}
                     inputMode="url"
                     spellCheck={false}
@@ -430,7 +450,7 @@ export function AtlasConnectDialog({
                   />
                   <Button
                     size="sm"
-                    disabled={busy !== null || callbackUrl.trim().length === 0}
+                    disabled={!canAuthenticate || busy !== null || callbackUrl.trim().length === 0}
                     onClick={() => void handleCompleteSignIn()}
                   >
                     <T>Finish</T>
@@ -440,26 +460,32 @@ export function AtlasConnectDialog({
             ) : null}
 
             {errorMessage !== null ? (
-              <p role="alert" className="text-sm text-destructive-foreground">
+              <p role="alert" className="wrap-anywhere text-sm text-error-foreground">
                 {errorMessage}
               </p>
             ) : null}
           </div>
         </DialogPanel>
         <DialogFooter variant="bare">
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
-            <T>Close</T>
-          </Button>
           <Button
             variant="outline"
-            disabled={busy !== null || environmentId === null}
-            onClick={() => void handleSaveConfig()}
+            disabled={busy !== null}
+            onClick={() => {
+              resetForm();
+              onOpenChange(false);
+            }}
           >
-            <T>Save config</T>
+            <T>Close</T>
           </Button>
-          {!isSignedIn ? (
+          {!isSignedIn && !waitingForOAuth ? (
             <Button
-              disabled={busy !== null || environmentId === null || clientId.trim().length === 0}
+              disabled={
+                status === null ||
+                !canAuthenticate ||
+                busy !== null ||
+                environmentId === null ||
+                clientId.trim().length === 0
+              }
               onClick={() => void handleStartSignIn()}
             >
               <T>Sign in with Clerk</T>

@@ -1,3 +1,4 @@
+import { SandboxSleep, ExtendSleepButton } from "../settings/SandboxSleep";
 import { connectionStatusText } from "@t3tools/client-runtime/connection";
 import { isThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -23,7 +24,6 @@ import {
   MicIcon,
   PanelsTopLeftIcon,
   PlugIcon,
-  PlusIcon,
   PowerIcon,
   PowerOffIcon,
   ServerIcon,
@@ -44,9 +44,9 @@ import { type EnvironmentPresentation, useEnvironments } from "~/state/environme
 import { QueuedActions } from "./QueuedActions";
 import { UnsavedMachines } from "./UnsavedMachines";
 import { useFleetNode } from "~/state/fleetHubs";
-import { SandboxStopsIn, useSandboxPower } from "../settings/BoatSandboxPower";
+import { SandboxSummary, useSandboxPower } from "../settings/BoatSandboxPower";
 import { useSandboxStatus } from "../settings/useSandboxStatus";
-import { JoinedStatus } from "./JoinedStatus";
+
 import { ArchivedThreadsPanel } from "../settings/ArchivedThreadsPanel";
 import { ConnectionsSettings } from "../settings/ConnectionsSettings";
 import { DiagnosticsSettingsPanel } from "../settings/DiagnosticsSettings";
@@ -71,7 +71,7 @@ import { WorktreesSettingsPanel } from "../settings/WorktreesSettings";
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { SidebarInset } from "../ui/sidebar";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+
 import {
   WorkspaceBreadcrumb,
   WorkspaceBreadcrumbItem,
@@ -152,18 +152,14 @@ export function EnvironmentPage({
             other: part`${{ count: working }} threads running`,
           },
         )}`;
-  const stopsAt =
-    sandbox?.canStop && sandbox.sandbox.status.stopsAt !== null ? (
-      <SandboxStopsIn stopsAt={sandbox.sandbox.status.stopsAt} />
-    ) : null;
-  const status = <JoinedStatus parts={{ power: sandbox?.text ?? null, stops: stopsAt, running }} />;
+  const status = sandbox === null ? running : <SandboxSummary power={sandbox} working={working} />;
 
   return (
     <SidebarInset
       {...workspaceAreaProps("environment", 1)}
       className="h-dvh min-h-0 overflow-hidden overscroll-y-none"
     >
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background @container/page">
         <WorkspacePageHeader electron={isElectron}>
           <WorkspaceBreadcrumb ariaLabel={gt`Environment`} className="flex-1">
             <WorkspaceBreadcrumbItem>
@@ -189,10 +185,10 @@ export function EnvironmentPage({
             </p>
           </SettingsPageContainer>
         ) : (
-          <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+          <div className="flex min-h-0 flex-1 flex-col @min-[56rem]/page:flex-row">
             <nav
               aria-label={gt`Environment sections`}
-              className="scrollbar-none flex shrink-0 gap-1 overflow-x-auto border-b px-3 lg:hidden"
+              className="scrollbar-none flex shrink-0 gap-1 overflow-x-auto border-b px-3 @min-[56rem]/page:hidden"
             >
               {visibleTabs.map((candidate) => (
                 <Link
@@ -214,7 +210,7 @@ export function EnvironmentPage({
             </nav>
             <nav
               aria-label={gt`Environment sections`}
-              className="hidden w-52 shrink-0 flex-col gap-4 overflow-y-auto border-e px-2 py-3 lg:flex"
+              className="hidden w-56 shrink-0 flex-col gap-4 overflow-y-auto border-e px-2 py-3 @min-[56rem]/page:flex"
             >
               {tabGroups.map((group) => (
                 <div key={group.id} className="flex flex-col gap-1">
@@ -250,7 +246,7 @@ export function EnvironmentPage({
                           )}
                         >
                           <Icon className="size-4 shrink-0" />
-                          <span className="truncate">{tabLabel(candidate)}</span>
+                          <span className="wrap-anywhere">{tabLabel(candidate)}</span>
                         </Link>
                       );
                     })}
@@ -299,6 +295,7 @@ function EnvironmentOverview({ environment }: { environment: EnvironmentPresenta
           />
         ) : (
           <SavedBackendListRow
+            showSandboxPower={false}
             environment={environment}
             removingEnvironmentId={actions.removingId}
             onSetEnabled={(id, enabled) => void actions.setEnabled(id, enabled)}
@@ -449,7 +446,6 @@ const IDLE_STOP_CHOICES = [10, 20, 30, 45, 60, 90, 120, 240, 480, 1440];
 function SandboxStatusRows({ environmentId }: { environmentId: EnvironmentId }) {
   const gt = useGT();
   const status = useSandboxStatus(environmentId);
-  const [confirmingStop, setConfirmingStop] = useState(false);
 
   if (status === null) return null;
 
@@ -467,25 +463,16 @@ function SandboxStatusRows({ environmentId }: { environmentId: EnvironmentId }) 
     statusText,
     statusTone,
     stopClockTime,
-    sleepFill,
-    sleepTone,
     countdownShort,
     lastActiveClock,
-    lastActiveRelative,
+
     stoppedAtClock,
     stoppedAtRelative,
     canWake,
     canStop,
-    canExtend,
-    extending,
-    atMaxSleep,
-    extendMinutes,
     wake,
     stop,
-    extend,
   } = status;
-
-  const showStopConfirm = confirmingStop && canStop && working > 0;
 
   const statusDescription =
     stopError !== null
@@ -496,7 +483,9 @@ function SandboxStatusRows({ environmentId }: { environmentId: EnvironmentId }) 
         ? gt`Still stopping, which can take a few minutes. It wakes as soon as that's done.`
         : power === "running" && serverAnswering
           ? working === 0
-            ? gt`Nothing running.`
+            ? lastActiveClock === null
+              ? gt`Nothing running.`
+              : gt`Last active: ${{ time: lastActiveClock }}`
             : gt`${plural(
                 { count: working },
                 {
@@ -521,179 +510,56 @@ function SandboxStatusRows({ environmentId }: { environmentId: EnvironmentId }) 
         ? gt`At ${{ time: stopClockTime }} if idle.`
         : gt`Stops automatically once idle.`;
 
-  const handleStopClick = () => {
-    if (working > 0) {
-      setConfirmingStop((open) => !open);
-      return;
-    }
-    void stop();
-  };
-
-  const handleConfirmStop = () => {
-    setConfirmingStop(false);
-    void stop();
-  };
-
   return (
     <>
-      <div className="px-3 py-3 sm:px-4">
-        <div className="flex items-center gap-3">
-          <div className="min-w-0 flex-1 space-y-1">
-            <h3 className="truncate font-medium text-foreground text-sm">
-              {gt({ context: "sandbox overview row title" })`Status`}
-            </h3>
-            <p
-              className={cn(
-                "text-muted-foreground text-xs",
-                stopError === null ? "truncate" : "wrap-anywhere",
-              )}
+      <PageRow
+        title={
+          <span
+            role="status"
+            className={cn(
+              "inline-flex items-center gap-2",
+              statusTone === "error" && "text-error-foreground",
+              statusTone === "warning" && "text-warning-foreground",
+            )}
+          >
+            <span aria-hidden className={cn("size-2 rounded-full", dotClassName)} />
+            {statusText}
+          </span>
+        }
+        description={statusDescription}
+        action={
+          canStop ? (
+            <Button
+              variant="outline"
+              size="sm"
+              aria-label={gt`Stop ${{ label }}`}
+              onClick={() => void stop()}
             >
-              {statusDescription}
-            </p>
-          </div>
-          <div className="flex shrink-0 items-center gap-2.5">
-            <span
-              className={cn(
-                "inline-flex items-center gap-1.5 text-xs font-medium whitespace-nowrap",
-                statusTone === "error"
-                  ? "text-error-foreground"
-                  : statusTone === "warning"
-                    ? "text-warning-foreground"
-                    : statusTone === "muted"
-                      ? "text-muted-foreground"
-                      : "text-foreground/85",
-              )}
-            >
-              <span aria-hidden className={cn("size-2 shrink-0 rounded-full", dotClassName)} />
-              {statusText}
-            </span>
-            {canStop ? (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                aria-expanded={working > 0 ? showStopConfirm : undefined}
-                onClick={handleStopClick}
-              >
-                <PowerOffIcon />
-                {gt({ context: "verb, stop a running sandbox" })`Stop`}
-              </Button>
-            ) : null}
-            {canWake ? (
-              <Button type="button" size="sm" variant="outline" onClick={wake}>
-                <PowerIcon />
-                {gt({ context: "verb, wake a stopped sandbox" })`Wake`}
-              </Button>
-            ) : null}
-          </div>
-        </div>
-        {showStopConfirm ? (
-          <div className="mt-3 rounded-lg border border-border/70 bg-background/80 p-2.5 text-xs">
-            <p className="text-foreground/90">
-              {gt`${plural(
-                { count: working },
-                {
-                  one: part`${{ count: working }} thread is working on ${{ label }}. Stopping ends it.`,
-                  other: part`${{ count: working }} threads are working on ${{ label }}. Stopping ends them.`,
-                },
-              )}`}
-            </p>
-            <div className="mt-2 flex gap-1.5">
-              <Button size="xs" variant="destructive" onClick={handleConfirmStop}>
-                {gt`Stop anyway`}
-              </Button>
-              <Button size="xs" variant="ghost" onClick={() => setConfirmingStop(false)}>
-                {gt`Cancel`}
-              </Button>
-            </div>
-          </div>
-        ) : null}
-      </div>
-
-      {stopsAt !== null && sleepFill !== null && countdownShort !== null ? (
+              <PowerOffIcon />
+              {gt({ context: "verb, stop a running sandbox" })`Stop`}
+            </Button>
+          ) : canWake ? (
+            <Button size="sm" aria-label={gt`Wake ${{ label }}`} onClick={wake}>
+              <PowerIcon />
+              {gt({ context: "verb, wake a stopped sandbox" })`Wake`}
+            </Button>
+          ) : null
+        }
+      />
+      {stopsAt !== null && countdownShort !== null ? (
         <PageRow
           title={gt({ context: "sandbox sleep countdown row label" })`Sleeps`}
           description={sleepDescription}
           action={
-            <div className="flex shrink-0 items-center gap-3">
-              <span className="relative h-[3px] w-24 rounded-full bg-muted-foreground/30 sm:w-32 dark:bg-muted-foreground/20">
-                {sleepFill > 0 ? (
-                  <span
-                    className={cn(
-                      "absolute inset-y-0 left-0 rounded-full",
-                      sleepTone === "error"
-                        ? "bg-error"
-                        : sleepTone === "warning"
-                          ? "bg-warning"
-                          : sleepTone === "success"
-                            ? "bg-success"
-                            : "bg-muted-foreground",
-                    )}
-                    style={{ width: `max(${sleepFill}%, 6px)` }}
-                  />
-                ) : null}
-              </span>
-              <span
-                className={cn(
-                  "text-end text-xs font-medium whitespace-nowrap tabular-nums",
-                  sleepTone === "error"
-                    ? "text-error-foreground"
-                    : sleepTone === "warning"
-                      ? "text-warning-foreground"
-                      : sleepTone === "success"
-                        ? "text-success-foreground"
-                        : "text-foreground/85",
-                )}
-              >
-                {working > 0 ? gt`Kept awake` : countdownShort}
-              </span>
-              {canExtend ? (
-                <Tooltip>
-                  <TooltipTrigger
-                    render={
-                      <Button
-                        type="button"
-                        size="xs"
-                        variant="outline"
-                        disabled={extending || atMaxSleep}
-                        onClick={() => void extend()}
-                      />
-                    }
-                  >
-                    {extending ? null : <PlusIcon />}
-                    {extending ? gt`Extending…` : gt`${{ minutes: extendMinutes }} min`}
-                  </TooltipTrigger>
-                  <TooltipPopup side="top">
-                    {atMaxSleep
-                      ? gt`Already at the 24-hour limit`
-                      : gt`Push sleep time back by ${{ minutes: extendMinutes }} min`}
-                  </TooltipPopup>
-                </Tooltip>
-              ) : null}
+            <div className="flex w-full items-center gap-3 text-xs @min-[32rem]:w-auto">
+              <div className="flex min-w-0 flex-1 items-center justify-end gap-3 @min-[32rem]:w-48">
+                <SandboxSleep status={status} />
+              </div>
+              <ExtendSleepButton status={status} />
             </div>
           }
         />
       ) : null}
-
-      {working > 0 || lastActiveClock !== null ? (
-        <PageRow
-          title={gt({ context: "sandbox overview row title" })`Last active`}
-          description={working > 0 ? gt`Active now.` : lastActiveClock}
-          action={
-            <span
-              className={cn(
-                "shrink-0 text-xs font-medium whitespace-nowrap tabular-nums",
-                working > 0 ? "text-success-foreground" : "text-muted-foreground",
-              )}
-            >
-              {working > 0
-                ? gt({ context: "sandbox activity state" })`Now`
-                : (lastActiveRelative ?? lastActiveClock)}
-            </span>
-          }
-        />
-      ) : null}
-
       {power !== "running" && stoppedAtClock !== null ? (
         <PageRow
           title={gt({ context: "sandbox overview row title" })`Turned off`}
@@ -782,14 +648,16 @@ function PageRow({
   action?: ReactNode;
 }) {
   return (
-    <div className="flex items-center gap-3 px-3 py-3 sm:px-4">
-      <div className="min-w-0 flex-1 space-y-1">
-        <h3 className="truncate font-medium text-foreground text-sm">{title}</h3>
-        {description ? (
-          <p className="truncate text-muted-foreground text-xs">{description}</p>
-        ) : null}
+    <div className="@container px-3 py-3 sm:px-4">
+      <div className="flex flex-col items-start gap-3 @min-[32rem]:flex-row @min-[32rem]:items-center">
+        <div className="min-w-0 flex-1 space-y-1">
+          <h3 className="font-medium text-foreground text-sm">{title}</h3>
+          {description ? (
+            <p className="wrap-anywhere text-muted-foreground text-xs">{description}</p>
+          ) : null}
+        </div>
+        {action}
       </div>
-      {action}
     </div>
   );
 }

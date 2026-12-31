@@ -49,6 +49,8 @@ export const boatSandboxEnvironment = {
 export interface PoweredSandbox {
   readonly controllerEnvironmentId: EnvironmentId;
   readonly status: BoatSandboxStatus;
+  readonly mayWake: boolean;
+  readonly mayStop: boolean;
 }
 
 /**
@@ -65,7 +67,12 @@ export const poweredSandboxesAtom = Atom.make((get) => {
       const known = sandboxes.get(status.environmentId);
       // The control plane is up when the other controllers are not, and it saves before it stops.
       if (known !== undefined && hubs.has(known.controllerEnvironmentId)) continue;
-      sandboxes.set(status.environmentId, { controllerEnvironmentId: environmentId, status });
+      sandboxes.set(status.environmentId, {
+        controllerEnvironmentId: environmentId,
+        status,
+        mayWake: get(boatSandboxEnvironment.wake.permissionAtom(environmentId)),
+        mayStop: get(boatSandboxEnvironment.stop.permissionAtom(environmentId)),
+      });
     }
   }
   return sandboxes as ReadonlyMap<EnvironmentId, PoweredSandbox>;

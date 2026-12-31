@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import { useNavigate } from "@tanstack/react-router";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { T, useGT, useMessages } from "gt-react";
@@ -39,6 +40,7 @@ export function NewCloudProjectDialog({ open, onOpenChange }: NewCloudProjectDia
   const environmentId = useCloudProjectsAnchorEnvironmentId();
   const statusResult = useCloudProjectsStatus(open ? environmentId : null);
   const status = AsyncResult.getOrElse(statusResult, () => null);
+  const canCreate = useAtomValue(cloudProjectsEnvironment.create.permissionAtom(environmentId));
   const createCmd = useAtomCommand(cloudProjectsEnvironment.create, { reportFailure: false });
 
   const [name, setName] = useState("");
@@ -59,7 +61,7 @@ export function NewCloudProjectDialog({ open, onOpenChange }: NewCloudProjectDia
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (environmentId === null || name.trim().length === 0) return;
+    if (!canCreate || creating || environmentId === null || name.trim().length === 0) return;
     setCreating(true);
     setErrorMessage(null);
     const result = await createCmd({
@@ -93,6 +95,7 @@ export function NewCloudProjectDialog({ open, onOpenChange }: NewCloudProjectDia
       <Dialog
         open={open}
         onOpenChange={(next) => {
+          if (creating) return;
           if (!next) reset();
           onOpenChange(next);
         }}
@@ -106,10 +109,7 @@ export function NewCloudProjectDialog({ open, onOpenChange }: NewCloudProjectDia
               </span>
             </DialogTitle>
             <DialogDescription>
-              <T>
-                Create an Atlas-backed non-code project with persistent instructions, external
-                pointers, project skills, and sharing across Codex, Claude Code, and Antigravity.
-              </T>
+              <T>Atlas shares these instructions with every thread in this project.</T>
             </DialogDescription>
           </DialogHeader>
 
@@ -135,9 +135,12 @@ export function NewCloudProjectDialog({ open, onOpenChange }: NewCloudProjectDia
               </DialogFooter>
             </>
           ) : (
-            <form onSubmit={(event) => void handleSubmit(event)}>
+            <form
+              className="flex min-h-0 flex-1 flex-col"
+              onSubmit={(event) => void handleSubmit(event)}
+            >
               <DialogPanel>
-                <div className="grid gap-3">
+                <fieldset className="grid min-w-0 gap-3" disabled={creating}>
                   <label className="grid gap-1 text-xs font-medium text-muted-foreground">
                     <T>Name</T>
                     <Input
@@ -170,13 +173,21 @@ export function NewCloudProjectDialog({ open, onOpenChange }: NewCloudProjectDia
                       {errorMessage}
                     </p>
                   ) : null}
-                </div>
+                </fieldset>
               </DialogPanel>
               <DialogFooter variant="bare">
-                <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+                <Button
+                  type="button"
+                  disabled={creating}
+                  variant="outline"
+                  onClick={() => {
+                    reset();
+                    onOpenChange(false);
+                  }}
+                >
                   <T>Cancel</T>
                 </Button>
-                <Button type="submit" disabled={creating || name.trim().length === 0}>
+                <Button type="submit" disabled={!canCreate || creating || name.trim().length === 0}>
                   {creating ? <T>Creating…</T> : <T>Create project</T>}
                 </Button>
               </DialogFooter>

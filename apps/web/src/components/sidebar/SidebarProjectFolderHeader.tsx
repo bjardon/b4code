@@ -1,3 +1,4 @@
+import { CloudProjectBadge } from "../cloudProjects/CloudProjectBadge";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { groupIconFallbacks } from "@t3tools/client-runtime/state/project-grouping";
@@ -164,11 +165,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
         >
           {group.displayName}
         </SharedTooltipTrigger>
-        {group.cloudProjectId ? (
-          <span className="shrink-0 rounded bg-info/12 px-1.5 py-0.5 text-3xs font-medium leading-none text-info">
-            <T>Cloud</T>
-          </span>
-        ) : null}
+        {group.cloudProjectId ? <CloudProjectBadge /> : null}
         {group.pinned ? (
           <PinIcon
             aria-label={gt`Pinned`}
@@ -185,6 +182,9 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
         <span
           className={cn(
             "flex min-w-0 shrink-0 justify-end group-hover/project-folder:min-w-4 group-has-[[data-sidebar-action-for]:focus]/project-folder:min-w-4 pointer-coarse:min-w-4",
+            group.cloudProjectId &&
+              props.onOpenCloudProject &&
+              "group-hover/project-folder:min-w-12 group-has-[[data-sidebar-action-for]:focus]/project-folder:min-w-12 pointer-coarse:min-w-12",
             !hasCount &&
               "-ml-2.5 group-hover/project-folder:ml-0 group-has-[[data-sidebar-action-for]:focus]/project-folder:ml-0 pointer-coarse:ml-0",
           )}

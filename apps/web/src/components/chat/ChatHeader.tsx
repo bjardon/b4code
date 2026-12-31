@@ -1,3 +1,4 @@
+import { CloudProjectBadge } from "../cloudProjects/CloudProjectBadge";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -321,11 +322,7 @@ export const ChatHeader = memo(function ChatHeader({
         showTitle={false}
         variant="cap-aligned"
       />
-      {activeProject.cloudProjectId ? (
-        <span className="shrink-0 rounded bg-info/12 px-1.5 py-0.5 text-3xs font-medium leading-none text-info">
-          <T>Cloud</T>
-        </span>
-      ) : null}
+      {activeProject.cloudProjectId ? <CloudProjectBadge /> : null}
     </>
   ) : null;
   return (
